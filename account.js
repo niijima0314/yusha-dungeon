@@ -11,6 +11,8 @@
   const get = k => rawGet.call(ls, k), set = (k, v) => rawSet.call(ls, k, v);
   const list = () => { try { return JSON.parse(get(ACC) || '[]'); } catch (e) { return []; } };
   let me = null;
+  // 管理者アカウント（ニックネーム「管理者」）：パスワードはハッシュだけを持つ。管理者だけ見られる情報（章ごとの勝てる魔物Lvの目安など）を表示
+  const ADMIN_NAME = '管理者', ADMIN_H = 'aad80bda1943bae480b946912af058ad08ea3d140fcf39b96f73218913fa6912';
 
   // ログイン中の人のデータだけ読み書きする（ゲームのキー名の前に、その人の印をつける）
   const own = k => typeof k === 'string' && !k.startsWith('ydAcct_') && me ? `ydU_${me.id}__${k}` : k;
@@ -30,7 +32,7 @@
     for (const k of keys) rawSet.call(ls, `ydU_${id}__${k}`, get(k));
   }
   function start(acc) {
-    me = acc; set(CUR, acc.id);
+    me = acc; set(CUR, acc.id); window.YD_ADMIN = !!acc.admin;
     document.getElementById('acctGate')?.remove();
     const order = ['data.js', 'audio.js', 'render.js', 'game.js'];
     const next = () => { const f = order.shift(); if (!f) { addBadge(); return; } const s = document.createElement('script'); s.src = f; s.onload = next; document.body.appendChild(s); };
@@ -75,6 +77,11 @@
       if (!name || name.length > 12) { msg.textContent = 'ニックネームを1〜12文字で入力してください。'; return; }
       if (!/^[A-Za-z0-9]{3,10}$/.test(pw)) { msg.textContent = 'パスワードは半角英数字の3〜10文字で入力してください。'; return; }
       const all = list(), same = all.find(a => a.name === name);
+      if (name === ADMIN_NAME) {   // 管理者は登録できない・決まったパスワードでだけ入れる
+        if (await hash(name, pw) !== ADMIN_H) { msg.textContent = mode === 'new' ? 'そのニックネームは使えません。別の名前にしてください。' : 'パスワードが違います。'; return; }
+        let acc = all.find(a => a.admin); if (!acc) { acc = { id: 'admin', name: ADMIN_NAME, h: ADMIN_H, admin: true, at: Date.now() }; all.push(acc); set(ACC, JSON.stringify(all)); }
+        start(acc); return;
+      }
       if (mode === 'new') {
         if (same) { msg.textContent = 'そのニックネームはこの端末で使われています。別の名前にするか「ログイン」から入ってください。'; return; }
         if (pw !== f.pw2.value) { msg.textContent = '確認用のパスワードが一致しません。'; return; }

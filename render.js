@@ -4625,8 +4625,9 @@ function drawBlockSoil(t, x, y, px, py) {
 function drawBlockRes(t, x, y, px, py) {
   if (typeof isDryTile === "function" && isDryTile(t)) return;   // 何も生まれない土は色をつけない
   const nl = lvOfPts(t.np), ml = lvOfPts(t.mp), v = (x + y) & 1;
-  if (nl) ctx.drawImage(BLK.nut[nl][v], px, py);
-  if (ml) ctx.drawImage(BLK.mana[ml][v ^ 1], px, py);
+  const manaRich = ml && t.mp > t.np;   // 多く含んでいる方のブロックになる（同じ量なら養分）
+  if (nl && !manaRich) ctx.drawImage(BLK.nut[nl][v], px, py);
+  if (manaRich) ctx.drawImage(BLK.mana[ml][v ^ 1], px, py);
   if (typeof drawManaEmblem === 'function') drawManaEmblem(t, px, py);
   // 濃縮：表面に亀裂（濃度300〜599で細い亀裂、600以上で大きな亀裂）
   const top = Math.max(t.np, t.mp);

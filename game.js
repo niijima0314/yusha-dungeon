@@ -515,7 +515,17 @@ function enterPlaceTurn() {
   viewer('prep', 2);
   return true;
 }
-const skipPrep = () => enterPlaceTurn();
+// 早期出撃ボーナス：準備時間を残して「準備完了」で勇者を早く呼ぶと、掘りパワー＋200
+const EARLY_BONUS = 200;
+const skipPrep = () => {
+  if (G.phase === 'prep' && G.prepStage === 'dig' && G.prepT > 1) {
+    G.power += EARLY_BONUS;
+    msg(`⚡ 早期出撃ボーナス！ 準備を${Math.ceil(G.prepT)}秒残して勇者を呼んだので、掘りパワー＋${EARLY_BONUS}`);
+    if (typeof popAt === 'function' && G.maou) popAt({ text: `早期出撃ボーナス 掘りパワー＋${EARLY_BONUS}`, x: ENTRANCE.x * CS + CS / 2, y: ENTRANCE.y * CS + 10, t: 2.2, color: '#ffe060', big: true });
+    try { Sound.play('coin'); } catch (e) {}
+  }
+  return enterPlaceTurn();
+};
 function chapterOf(i) { return CHAPTERS.findIndex(c => i >= c.from && i <= c.to); }
 function startStage(i) {
   G.stageIdx = i;
@@ -774,8 +784,9 @@ function dig(x, y, quiet) {
   const nb = ptsBonus(info.np); let mb = ptsBonus(info.mp);                      // 濃度ボーナス（300を超えた分100ごとに+1）
   let kind = null;
   // 掘った瞬間に「現在の種族Lv＋濃度ボーナス」の種が生まれる
-  if (info.wet) kind = info.mana > 0 && info.mana > info.nut ? evoSpecies('turtle', mb) : info.mana > 0 ? evoSpecies('aqua', 1 + mb) : info.nut === 1 ? 'mizugoke' : info.nut === 2 ? 'tadpole' : evoSpecies('aqua', nb);
-  else if (info.mana > info.nut) {
+  const manaRich = info.mana > 0 && info.mp > info.np;   // 魔分と養分は、多く含んでいる方の土として扱う（同じ量なら養分）
+  if (info.wet) kind = manaRich ? evoSpecies('turtle', mb) : info.mana > 0 ? evoSpecies('aqua', 1 + mb) : info.nut === 1 ? 'mizugoke' : info.nut === 2 ? 'tadpole' : evoSpecies('aqua', nb);
+  else if (manaRich) {
     kind = honkeManaKind(info.mp);                                                                    // 本家仕様：魔分の濃さで エレメント／リリス／ドラゴン
     if (!kind) { releaseMana(x, y, 3); msg(`魔分${Math.round(info.mp)}の土：薄すぎて魔物は生まれず、魔分が漂い出した（エレメントは魔分${HONKE.mana.elem}以上）`); return true; }
     if (MONSTERS[kind].group === 'dragon') { shake(8, 0.5); hitstop(0.12); msg(`魔分${Math.round(info.mp)}の超濃縮ブロックからドラゴンが生まれた！`); }
@@ -785,7 +796,7 @@ function dig(x, y, quiet) {
   else if (info.nut === 2) kind = evoSpecies('bug');
   else if (info.nut === 1) kind = evoSpecies('moss');
   if (kind) kind = sideSpecies(kind, info);
-  if (kind && info.mana > info.nut && !info.wet && MONSTERS[kind].group !== 'element') mb = 0;   // リリス・ドラゴンは濃度ボーナスで系統Lvを上げない（濃さでLvが決まる）                // 亜種（リリス・エレメンタル・水棲の亜種）
+  if (kind && manaRich && !info.wet && MONSTERS[kind].group !== 'element') mb = 0;   // リリス・ドラゴンは濃度ボーナスで系統Lvを上げない（濃さでLvが決まる）                // 亜種（リリス・エレメンタル・水棲の亜種）
   if (kind && (nb || mb) && evoTier(kind) >= 0) { fx({ kind: 'aura', x, y, life: 0.9, c: mb > nb ? '#e080ff' : '#a0ff80' }); viewer('conc', 1, 4); }
   if (!kind) { if (!info.bury && !quiet) popAt({ text: '空っぽの土', x: x * CS + CS / 2, y: y * CS - 4, t: 1.1, color: '#c8b89a' }); return; }   // 吸い尽くされた土などは理由を表示
   const bonus = c.same >= 3;
@@ -902,13 +913,13 @@ function spawnPrediction(t) {
   const lvTxt = (g, k) => `Lv${EVO[g].tree.indexOf(k) + 1}`;
   const bon = () => '';   // 濃度ボーナスはなくなった（どれだけ濃くてもLv1。強化・進化したLvから生まれる）
   if (t.wet) {
-    if (t.mana > 0 && t.mana > t.nut) { const k = evoSpecies('turtle', mb); return { kind: k, note: `水気＋魔分寄り → 水棲ガメ系${lvTxt('turtle', k)}${bon(mb)}` }; }
+    if (t.mana > 0 && t.mp > t.np) { const k = evoSpecies('turtle', mb); return { kind: k, note: `水気＋魔分寄り → 水棲ガメ系${lvTxt('turtle', k)}${bon(mb)}` }; }
     if (t.mana > 0) { const k = evoSpecies('aqua', 1 + mb); return { kind: k, note: `水気＋魔分（養分が多い）→ 水棲系${lvTxt('aqua', k)}${bon(mb)}` }; }
     if (t.nut === 1) return { kind: 'mizugoke', note: '水気＋養分Lv1' };
     if (t.nut === 2) return { kind: 'tadpole', note: '水気＋養分Lv2' };
     const k = evoSpecies('aqua', nb); return { kind: k, note: `水棲系${lvTxt('aqua', k)}${bon(nb)}` };
   }
-  if (t.mana > t.nut) {
+  if (t.mana > 0 && t.mp > t.np) {
     const k = honkeManaKind(t.mp), g = k && MONSTERS[k].group;
     return k ? { kind: k, note: `魔分${Math.round(t.mp)} → ${EVO[g].name}${lvTxt(g, k)}（エレメント${HONKE.mana.elem}〜／リリス${HONKE.mana.lilith}〜／ドラゴン${HONKE.mana.dragon}〜）` } : { kind: null, note: `魔分${Math.round(t.mp)}：薄すぎて魔物は生まれない（エレメントは魔分${HONKE.mana.elem}以上）` };
   }
@@ -1455,6 +1466,8 @@ function checkHelp(h) {
   heroSay(h, 'help', 0); viewer('help', 1, 6);
   msg(`${h.name}「助けて！」 近くの仲間が駆けつけてくる！`);
 }
+// 勇者は魔物をすり抜けられない：生きている魔物（手なずけた魔物は除く）がいるマスには入れない
+function heroBlocked(x, y) { for (const m of G.monsters) if (!m.dead && !(m.tamed > 0) && m.x === x && m.y === y) return m; return null; }
 function moveHero(h, p, dt) {
   if (!h.entered) {
     if (h.surf) { if (!surfStep(h, p, dt)) return; h.enterT = 0; }   // 地上を進軍中（階段を下りきったら入る）
@@ -1499,7 +1512,7 @@ function moveHero(h, p, dt) {
     else if ((h.role === 'mage' || h.role === 'ranged') && !h.carrying && monstersNear(h.x, h.y, h.range || 2).some(m => canReach(h, m, h.range || 2))) hold = true;   // 魔法使いは射程内で足を止めて詠唱
   }
   h.haltT = hold ? h.haltT + dt : 0;
-  if (hold && h.haltT < 20) return;                          // 20秒以上足止めされたら押し通る
+  if (hold && h.haltT < 20) return;                          // 20秒以上足止めされたら押し通る（魔物のマスには入れないので、ふさがれていれば戦い続ける）
   h.moveT -= dt;
   if (h.moveT > 0) return;
   let interval = h.moveInt / HERO_SPEED / DIFF().heroSpeed / HERO_PACE;
@@ -1520,6 +1533,7 @@ function moveHero(h, p, dt) {
     if (++h.stuck >= 6) { h.dir = [h.dir[1], -h.dir[0]]; if (h.mode === 'explore') h.mode = 'bfs'; h.stuck = 0; next = heroStep(h, p); if (next === 'wait') return; }
   } else h.stuck = 0;
   if (next && !isPath(next.x, next.y)) next = null;
+  if (next && next.x !== undefined && heroBlocked(next.x, next.y)) { h.blockedBy = heroBlocked(next.x, next.y); if (next.x !== h.x) h.face = next.x < h.x ? -1 : 1; next = null; }   // 魔物がいるマスは、倒すまで通れない（その場で戦う）
   if (next && next.x !== undefined && mountainAt(next.x, next.y)) { next = null; h.stuck = (h.stuck || 0) + 1; if (h.stuck >= 6 && h.mode === 'explore') h.mode = 'bfs'; }   // 大地母神ガイア：通れない
   if (next) {
     if (next.x !== h.x) h.face = next.x < h.x ? -1 : 1;
@@ -3479,7 +3493,8 @@ function heroNudge(h) {
   let n = goal ? bfsNext(h, goal) : null;
   if (!n || (n.x === h.x && n.y === h.y)) { const ns = pathNeighbors(h.x, h.y).filter(c => c.y > 0 && !(h.prev && c.x === h.prev.x && c.y === h.prev.y)); n = ns.length ? ns[rnd(ns.length)] : pathNeighbors(h.x, h.y).filter(c => c.y > 0)[0]; }
   if (!n || (n.y <= 0 && !h.carrying)) return false;
-  if (typeof mountainAt === 'function' && mountainAt(n.x, n.y)) return false;   // 大地母神ガイアのマスへは入らない（その場で攻撃して突破する）
+  if (typeof mountainAt === 'function' && mountainAt(n.x, n.y)) return false;
+  if (typeof heroBlocked === 'function' && heroBlocked(n.x, n.y)) return false;   // 魔物のいるマスへは進めない（倒すまでその場で戦う）   // 大地母神ガイアのマスへは入らない（その場で攻撃して突破する）
   h.prev = { x: h.x, y: h.y }; h.x = n.x; h.y = n.y; h.rx = undefined; h.ry = undefined; h.moveT = Math.max(h.moveT || 0, 0.3);
   return true;
 }
@@ -4973,7 +4988,7 @@ function uraCannon() {
       // ノックバック：進軍方向の逆（ダンジョン奥側＝入り口から遠いマス）へ2マス、ピヨり1.5秒
       for (let k = 0; k < CANNON.knock; k++) {
         const here = dist.get(wkey(m.x, m.y)) || 0;
-        const nx = DIRS.map(([dx, dy]) => ({ x: m.x + dx, y: m.y + dy })).filter(o => walkable(o.x, o.y) && (dist.get(wkey(o.x, o.y)) || 0) > here && !same(o, G.maou)).sort((a, b) => dist.get(wkey(b.x, b.y)) - dist.get(wkey(a.x, a.y)))[0];
+        const nx = DIRS.map(([dx, dy]) => ({ x: m.x + dx, y: m.y + dy })).filter(o => walkable(o.x, o.y) && (dist.get(wkey(o.x, o.y)) || 0) > here && !same(o, G.maou) && (!MONSTERS[m.kind].horiz || o.y === m.y)).sort((a, b) => dist.get(wkey(b.x, b.y)) - dist.get(wkey(a.x, a.y)))[0];
         if (!nx) break; m.x = nx.x; m.y = nx.y;               // 描画位置（rx）はそのまま＝スライドして吹き飛ぶ
       }
       m.piyo = CANNON.piyo;
@@ -5999,7 +6014,7 @@ function predate(m, prey, hungerGain, breedGain, after) {
   // 返り討ち：硬すぎて歯が立たず、反撃されて弾き飛ばされる
   const dmg = Math.max(4, prey.atk * 1.2, m.maxHp * FOOD.counter);
   m.hp -= dmg; dmgPop(m, dmg, false);
-  const away = DIRS.map(([dx, dy]) => ({ x: m.x + dx, y: m.y + dy })).filter(c => isPath(c.x, c.y) && c.y > 0 && manhattan(c, prey) > manhattan(m, prey) && !same(c, G.maou))[0];
+  const away = DIRS.map(([dx, dy]) => ({ x: m.x + dx, y: m.y + dy })).filter(c => isPath(c.x, c.y) && c.y > 0 && manhattan(c, prey) > manhattan(m, prey) && !same(c, G.maou) && (!MONSTERS[m.kind].horiz || c.y === m.y))[0];   // ドラゴン系は横にだけ飛ばされる
   if (away) { m.x = away.x; m.y = away.y; }                // 弾き飛ばし（描画はスライド）
   m.eatT = FOOD.failCd; m.stun = Math.max(m.stun || 0, 0.6);
   Sound.play('clank');
@@ -6024,7 +6039,7 @@ function chewTick(m, dt) {
   if (c.t > 0) return true;
   m.chew = null; p.heldBy = null;
   if (Math.random() < FOOD.escape[c.d]) {                    // 食い逃げされた
-    const run = pathNeighbors(p.x, p.y).filter(n => n.y > 0 && manhattan(n, m) > 1)[0];
+    const run = pathNeighbors(p.x, p.y).filter(n => n.y > 0 && manhattan(n, m) > 1 && !(p.kind && MONSTERS[p.kind] && MONSTERS[p.kind].horiz && n.y !== p.y))[0];
     if (run) { p.x = run.x; p.y = run.y; }
     G.pops.push({ x: (p.x + 0.5) * CS, y: p.y * CS - 2, vx: 0, vy: -60, t: 0.8, text: '食い逃げ！', color: '#ffe080' });
     m.eatT = 1.5; return false;
@@ -6332,7 +6347,7 @@ for (const k of SPECIAL_KEYS) VARIANT[k] = { name: SPECIAL[k].name, tag: SPECIAL
 // ----- 亜種の誕生：掘った土の種類と系統Lvで、ときどき亜種に置きかわる -----
 function sideSpecies(kind, info) {
   const lvOk = id => { const n = SIDE_SPAWN[id].need; return G.levels[n[0]] >= n[1]; };
-  if (!info.wet && info.mana > info.nut) {
+  if (!info.wet && info.mana > 0 && info.mp > info.np) {
     if (info.mp >= 250 && info.mp < HONKE.mana.dragon && lvOk('elemental') && Math.random() < 0.3) return 'elemental';   // 本家仕様：エレメント・リリス・ドラゴンは魔分の濃さで決まる
   }
   if (info.wet && MONSTERS[kind] && MONSTERS[kind].group === 'aqua') {
@@ -7488,7 +7503,7 @@ function ultBeamStep(b, dt) {
     const d = Math.round(b.src.atk * 6 + 220);
     m.hp -= d; m.flash = 0.2;                                  // 防御無視の光属性ダメージ
     G.pops.push({ x: (m.x + 0.5) * CS, y: m.y * CS - 4, vx: 0, vy: -150, t: 1.2, text: `${d}!`, color: '#ffe680', big: true, huge: true });
-    if (m.hp > 0) { for (let s = 0; s < 3; s++) { const nx = m.x + b.dx, ny = m.y + b.dy; if (walkable(nx, ny) && !same({ x: nx, y: ny }, G.maou)) { m.x = nx; m.y = ny; } else break; } m.piyo = 1.2; }
+    if (m.hp > 0 && !(MONSTERS[m.kind].horiz && b.dy)) { for (let s = 0; s < 3; s++) { const nx = m.x + b.dx, ny = m.y + b.dy; if (walkable(nx, ny) && !same({ x: nx, y: ny }, G.maou)) { m.x = nx; m.y = ny; } else break; } m.piyo = 1.2; }
   }
 }
 // ----- 破壊神（アバター）：創世の超新星爆発＆世界の書き換え -----
@@ -9540,6 +9555,8 @@ const SHOP = {
     ...[['gold', 1000], ['bone', 1000], ['pico', 1200], ['quake', 1500], ['mana', 1200], ['nut', 1200], ['water', 1000], ['king', 1500], ['bloom', 1200], ['dragon', 1500], ['luck', 2000]].map(([k, price]) => { const P = PICK_SKINS.find(o => o.id === k); return { id: 'pick_' + k, cat: 'ツルハシ（ずっと使える・1つずつ装備）', name: P.name, icon: P.icon, price, once: true, desc: P.desc + '（買ったらオプション→ツルハシで装備）' }; }),
   ],
 };
+// 価格調整：掘りパワー以外の品は5倍
+for (const it of SHOP.items) if (it.cat !== '掘りパワー') it.price *= 5;
 let SHOP_D = null;
 // 運営者モード（動作確認用）：ショップの品をすべて持っている扱い・チケットは減らない
 const SHOP_OP_STORE = 'dungeonEcoShopOp_v1';
@@ -9629,8 +9646,8 @@ const PICK_FX = { quakeShare: 1, manaAdd: 20, nutAdd: 20 };
   if (byHero || !info || info.src) return info;
   const orth = soilAround(x, y, false).filter(t => !t.src), all8 = soilAround(x, y, true).filter(t => !t.src);
   if (pickSkin === 'quake' && orth.length && ((info.np | 0) > 0 || (info.mp | 0) > 0)) { for (const t of orth) { addNp(t, (info.np || 0) / orth.length); addMp(t, (info.mp || 0) / orth.length); } burst(x, y, ['#c08040', '#806040', '#ffd080'], 8, true); }
-  else if (pickSkin === 'mana' && info.mana > info.nut) { for (const t of all8) addMp(t, PICK_FX.manaAdd); burst(x, y, ['#c060ff', '#ffffff'], 6); }
-  else if (pickSkin === 'nut' && info.nut > 0 && info.nut >= info.mana) { for (const t of all8) addNp(t, PICK_FX.nutAdd); burst(x, y, ['#80ff60', '#ffffff'], 6); }
+  else if (pickSkin === 'mana' && info.mana > 0 && info.mp > info.np) { for (const t of all8) addMp(t, PICK_FX.manaAdd); burst(x, y, ['#c060ff', '#ffffff'], 6); }
+  else if (pickSkin === 'nut' && info.nut > 0 && info.np >= info.mp) { for (const t of all8) addNp(t, PICK_FX.nutAdd); burst(x, y, ['#80ff60', '#ffffff'], 6); }
   return info;
 }; }
 // ピコピコハンマー：勇者を叩くと1.5秒気絶（同じ勇者は10秒に1回）
@@ -9892,6 +9909,8 @@ function resultHTML() {
 const speedLabel = v => v <= 0.3 ? 'とても速い' : v <= 0.5 ? '普通' : v <= 0.8 ? '遅い' : 'とても遅い';
 // ----- 進化ツリー式の図鑑：系統ごとに10段階を横に並べ、各段の下に異常種（蒼・紅・金）の派生 -----
 let dexTab = 'tree';
+// 図鑑：一度でも出現した・使った魔物／勇者だけ表示（運営者モードは全表示）
+const dexShow = id => dex.has(id) || (typeof shopOp === 'function' && shopOp());
 const WX_HINT = { moss: '日照りの日は進化が1.3倍速', bug: '日照りの日はサナギの羽化が早い', lizard: '日照りの日は進化が1.3倍速・マグマの地熱でも進化', mana: '赤い月の夜は魔法陣の吸収が加速（悪魔召喚でも出現）', turtle: '恵みの雨の日は産卵・繁殖が1.3倍', aqua: '恵みの雨の日は繁殖が1.3倍' };
 const VAR_HINT = { aqua: '魔水の中で誕生・進化（恵みの雨の日は水が増える）', fury: '5体以上の過密、または飢えた魔物が食べた直後に進化', gold: '濃度900以上の土を掘って誕生（赤い月の夜は2.5倍）',
                    abyss: '第二編で進化・濃い土から誕生（封印・謎の卵からも）', holy: '第三編で進化・濃い土から誕生（封印・謎の卵からも）' };
@@ -9908,7 +9927,7 @@ const DEX_GCOL = { moss: '#4ad060', bug: '#e0a030', lizard: '#ff4848', mana: '#b
 // 名前の長さで文字サイズを段階的に小さくする（最大2行・中央揃えでカード内に収める）
 const dexNameCls = n => n.length > 12 ? 'n4' : n.length > 9 ? 'n3' : n.length > 6 ? 'n2' : '';
 function dexCard(id, lv, g) {
-  const seen = dex.has(id), on = true, vs = variantStore[id] || {}, S = MONSTERS[id] || {}, nm = on ?   /* 図鑑はすべて見られる（未発見は「未発見」の印だけ） */ (MONSTERS[id] ? MONSTERS[id].name : dexName(id)) : '？？？';
+  const seen = dex.has(id), on = dexShow(id), vs = variantStore[id] || {}, S = MONSTERS[id] || {}, nm = on ?   /* 図鑑はすべて見られる（未発見は「未発見」の印だけ） */ (MONSTERS[id] ? MONSTERS[id].name : dexName(id)) : '？？？';
   const vrow = on ? Object.keys(VARIANT).filter(v => !VARIANT[v].special).map(v => vs[v] ? `<i class="vf v-${v}" title="${VARIANT[v].upper ? upperName(id, v) + '・' : ''}${VARIANT[v].name} ${vs[v]}体">${iconHTML(`var:${id}|${v}`, 14)}</i>`
     : `<i class="vq" title="${VARIANT[v].name}：${VAR_HINT[v]}"></i>`).join('') : '';
   const legend = (S.lvl || 0) >= 7, anyVar = on && Object.keys(vs).some(v => vs[v] && !VARIANT[v].special);
@@ -9964,9 +9983,9 @@ function dexTreeHTML() {
 }
 function dexDetailHTML() {
   const d = DEX.find(e => e.id === dexSel);
-  if (!d) return `<div class="dpv empty">${iconHTML('maou', 64)}</div><div class="dtx"><h3>図鑑の見かた</h3><p>カードをタップすると、ここに詳しい情報が出ます。まだ出会っていない魔物・勇者もすべて見られます（未発見のカードには「未発見」の印）。</p><p>表は系統ごとにLv.1〜Lv.10が縦にそろっています。表全体を縦横にスクロールできます。</p></div>`;
+  if (!d) return `<div class="dpv empty">${iconHTML('maou', 64)}</div><div class="dtx"><h3>図鑑の見かた</h3><p>カードをタップすると、ここに詳しい情報が出ます。図鑑に載るのは、一度でも出現した・使ったことのある魔物と勇者だけです。まだ出会っていないものは影絵と「？？？」で、長押しすると見つけ方のヒントが出ます。</p><p>表は系統ごとにLv.1〜Lv.10が縦にそろっています。表全体を縦横にスクロールできます。</p></div>`;
   const pv = d.kind === 'monster' && PV.variant ? PV.variant : null;   // 図鑑はすべて見られる：未発見の変異も選べる   // 派生・変異個体を選択中
-  if (false && !dex.has(d.id)) return `<div class="dpv off">${iconHTML('sil:' + d.id, 96)}<i class="dlock">🔒</i></div><div class="dtx"><h3>？？？？</h3>${dexHint(d.id)}</div>`;
+  if (!dexShow(d.id)) return `<div class="dpv off">${iconHTML('sil:' + d.id, 96)}<i class="dlock">🔒</i></div><div class="dtx"><h3>？？？？</h3>${dexHint(d.id)}</div>`;
   const row = (k, v) => `<div class="drow"><span class="dk">${k}</span><span class="dv">${v}</span></div>`;
   let body = '';
   if (d.kind === 'monster') {
@@ -10025,7 +10044,7 @@ function dexRatesHTML() {
 }
 function dexHTML() {
   const cells = DEX.map(d => {
-    const seen = dex.has(d.id), on = true, nm = on ? dexName(d.id) : '？？？', legend = (MONSTERS[d.id]?.lvl || 0) >= 7, g = MONSTERS[d.id] ? MONSTERS[d.id].group : 'hero';
+    const seen = dex.has(d.id), on = dexShow(d.id), nm = on ? dexName(d.id) : '？？？', legend = (MONSTERS[d.id]?.lvl || 0) >= 7, g = MONSTERS[d.id] ? MONSTERS[d.id].group : 'hero';
     return `<button class="dcard ${on ? 'on' : 'off'} ${legend ? 'legend' : ''} ${on && variantStore[d.id] ? 'var' : ''}" data-dexid="${d.id}" style="--gc:${DEX_GCOL[g] || '#c8b070'}">
       <span class="dpic">${iconHTML((on ? 'chr:' : 'sil:') + d.id, 36)}${seen ? '' : '<i class="dnew">未発見</i>'}</span><span class="dname ${dexNameCls(nm)}">${nm}</span>${on && variantStore[d.id] ? '<span class="vb">変</span>' : ''}${on ? edBadge(d.id) : ''}</button>`;
   }).join('');
@@ -10208,7 +10227,7 @@ function showBlockTip(c) {
     html += `<div class="br">水気：${t.src ? `残水量 ${SPRING_TOTAL}（未開放）` : t.wet ? (nearWater ? 'あり（魔水に隣接中）' : 'あり（しみ込み済み）') : 'なし'}</div>`;
     if (!canDig(c.x, c.y)) html += '<div class="br warn">通路に隣接していないので、まだ掘れない</div>';
     if (t.core !== undefined) { const pr = summonPrediction({ charge: Math.round(t.mp) }); html += `<div class="br" style="color:#e090ff">1マスだけ残った魔分の土：掘ると魔法陣（魔分${Math.round(t.mp)}）が刻まれる。魔法陣をツルハシで突くと【${pr.rank.name}】「${MONSTERS[pr.main].name}」を召喚（掘っただけではデーモンは出ない）</div>`; }
-    else if (t.mp > 0 && t.mana > t.nut && !t.src && !t.wet) { const left = DIRS.filter(([dx, dy]) => !isPath(c.x + dx, c.y + dy)).length; html += t.mp >= DEMON_BLK.minMp && t.np <= DEMON_BLK.maxNp ? `<div class="br" style="color:#e090ff">上下左右を掘って1マスだけにすると、掘った時に魔法陣が刻まれる（あと${left}マス）</div>` : `<div class="br" style="color:#a080c0">魔法陣にするには魔分${DEMON_BLK.minMp}以上・養分${DEMON_BLK.maxNp}以下の濃い紫の土が必要（いまは魔分${Math.round(t.mp)}・養分${Math.round(t.np)}）</div>`; }
+    else if (t.mp > 0 && t.mana > 0 && t.mp > t.np && !t.src && !t.wet) { const left = DIRS.filter(([dx, dy]) => !isPath(c.x + dx, c.y + dy)).length; html += t.mp >= DEMON_BLK.minMp && t.np <= DEMON_BLK.maxNp ? `<div class="br" style="color:#e090ff">上下左右を掘って1マスだけにすると、掘った時に魔法陣が刻まれる（あと${left}マス）</div>` : `<div class="br" style="color:#a080c0">魔法陣にするには魔分${DEMON_BLK.minMp}以上・養分${DEMON_BLK.maxNp}以下の濃い紫の土が必要（いまは魔分${Math.round(t.mp)}・養分${Math.round(t.np)}）</div>`; }
     if (isIsolatedSoil(c.x, c.y)) html += `<div class="br" style="color:#ffe080">孤立した土（養分ダム）：養分・魔分が逃げず、コケの運ぶ養分でどんどん濃縮される${Math.max(t.np, t.mp) >= VARIANT_CONC ? '。濃度900以上：割ると10%で黄金変異！' : ''}</div>`;
     else if (Math.max(t.np, t.mp) > SEEP_FROM) html += '<div class="br" style="color:#bbb">濃度300を超えた分は、となりの土へ少しずつ染み出している（周りを掘って孤立させると止まる）</div>';
     if (t.totem) html += '<div class="br" style="color:#a0ffa0">何か硬いものが埋まっている…（掘ると古代の呪い石像が目覚める）</div>';
@@ -11571,17 +11590,18 @@ function ttModesAll() {
   const UEV_ICONS = { 1: ['var:megamoss|fury', 'var:bug|fury'], 2: ['var:kappagame|fury', 'chr:yoroigame'], 3: ['var:demonlord|fury', 'chr:demonlord'], 4: ['var:reddragon|fury', 'chr:reddragon'], 5: ['var:lizard|abyss', 'var:bug|gold'],
     6: ['var:dragon|holy', 'chr:megamoss'], 7: ['maou', 'var:dragon|fury'], 8: ['hero_s61_0', 'var:satan|abyss'], 9: ['maou', 'var:demonlord|holy'] };
   for (const e of URA_EVENTS) {                                   // 裏イベント（狂乱・大狂乱・破壊神モード）
-    const S = URA_EVENT_SERIES.find(s => s.id === e.series), open = uevSeriesOpen(e.series), done = uevHas(e.no);
+    const S = URA_EVENT_SERIES.find(s => s.id === e.series), up = URA_EVENTS[URA_EVENTS.indexOf(e) - 1], open = uevSeriesOpen(e.series) && (!up || uevHas(up.no) || debugAll()), done = uevHas(e.no);   // 1つ前の裏イベントをクリアするまで見えない
     m.push({ id: 'uev' + e.no, cat: 'ura', uev: e.no, name: e.title, sub: `${S.icon} ${S.name}・制限時間10:00`, theme: e.series === 'hakai' ? 'ch6' : e.series === 'daikyoran' ? 'hunt' : 'endless', badge: S.name,
-      locked: !open, lockText: `🔒 ${URA_EVENT_SERIES[URA_EVENT_SERIES.indexOf(S) - 1] ? URA_EVENT_SERIES[URA_EVENT_SERIES.indexOf(S) - 1].name + 'を全クリアで解放' : ''}`,
+      locked: !open, lockText: up && !uevHas(up.no) ? '🔒 1つ前の裏イベントをクリアで解放' : `🔒 ${URA_EVENT_SERIES[URA_EVENT_SERIES.indexOf(S) - 1] ? URA_EVENT_SERIES[URA_EVENT_SERIES.indexOf(S) - 1].name + 'を全クリアで解放' : ''}`,
       icons: (UEV_ICONS[e.no] || []).concat('hero_' + uraEvId(e.no) + '_0'), desc: [e.feature, `特典：『${e.unit}』（コスト${e.cost}G）`],
       banner: `裏イベント：10分以内に魔王を地上へ連行！／初回クリアで『${e.unit}』獲得`, rec: done ? '✔ クリア済み・特典獲得済み' : `役割：${e.role}` });
   }
   const EV_ICONS = { 1: ['chr:moss', 'hero_hunter_0'], 2: ['var:kappagame|fury', 'chr:yoroigame'], 3: ['hero_s9_0', 'hero_s10_0'], 4: ['hero_sage_0', 'hero_archmage_0'], 5: ['hero_s38_0', 'hero_s52_0'], 6: ['var:dragon|abyss', 'chr:dragon'],
     7: ['hero_s32_0', 'hero_s33_0'], 8: ['hero_s56_0', 'hero_s35_0'], 9: ['var:demonlord|abyss', 'chr:demonlord'], 10: ['hero_s1_0', 'hero_s3_0'], 11: ['hero_hero_1', 'hero_hero_0'], 12: ['hero_s61_1', 'hero_listener_0'] };
   for (const ev of EVENT_STAGES) {
-    const done = frenzyHas(ev.no);
-    m.push({ id: 'ev' + ev.no, cat: 'event', event: ev.no, name: ev.title, sub: `【${ev.kind}】難易度 ${ev.stars}`, theme: ev.kind === '攻城戦' ? 'hunt' : 'endless', badge: ev.kind,
+    const done = frenzyHas(ev.no), prev = EVENT_STAGES[EVENT_STAGES.indexOf(ev) - 1];
+    const evLocked = !!prev && !frenzyHas(prev.no) && !debugAll();   // 1つ前のイベントをクリアするまで中身は見えない
+    m.push({ id: 'ev' + ev.no, cat: 'event', event: ev.no, locked: evLocked, lockText: '🔒 1つ前のイベントをクリアで解放', name: ev.title, sub: `【${ev.kind}】難易度 ${ev.stars}`, theme: ev.kind === '攻城戦' ? 'hunt' : 'endless', badge: ev.kind,
       icons: (EV_ICONS[ev.no] || []).concat('hero_' + frenzyId(ev.no) + '_0'), desc: [ev.feature, `報酬：『${ev.unit}』（コスト${ev.unitCost}）`], banner: `${ev.kind === '攻城戦' ? '裏攻城ルール：王国軍で魔王のダンジョンへ' : '表防衛ルール：破壊神として迎え撃て'}／初回クリアで『${ev.unit}』スカウト`,
       rec: done ? '✔ クリア済み・スカウト済み' : `役割：${ev.unitRole}` });
   }
@@ -11641,8 +11661,13 @@ function ttBuild() {
   TT.ctx = TT.cv && TT.cv.getContext ? TT.cv.getContext('2d') : null;
 }
 
+function hideLockedMode(m) {
+  if (!m.locked || m.id === 'puzzle' || m.id === 'shin') return m;
+  return Object.assign({}, m, { name: m.ed !== undefined ? m.name : '？？？', sub: '？？？', badge: m.badge ? '？' : '', icons: m.icons.map(() => 'sil:dragon').slice(0, 1).concat(['sil:lilith', 'sil:kraken']).slice(0, m.icons.length),
+    desc: ['まだ見ることができない', 'クリアすると中身が明らかになる'], banner: m.lockText ? m.lockText.replace('🔒 ', '') : '？？？', rec: '' });
+}
 function ttRenderModes() {
-  TT.modes = ttModes();
+  TT.modes = ttModes().map(hideLockedMode);
   TT.idx = Math.max(0, Math.min(TT.idx, TT.modes.length - 1));
   const track = ttq('.tt-track'); if (!track) return;
   track.innerHTML = TT.modes.map((m, i) => { const len = m.desc.join('').length + (m.rec || '').length; return `<div class="tt-card th-${m.theme} ${m.locked ? 'locked' : ''} ${len > 150 ? 'dense2' : len > 100 ? 'dense' : ''}" data-i="${i}">
@@ -11774,17 +11799,18 @@ function ttStoryJump() {
 }
 function ttStoryHTML() {
   const e = Math.max(0, Math.min(EDITIONS.length - 1, TT.storyEd | 0)), E = EDITIONS[e], D = ED_DATA[e], cc = chaptersCleared(e), sc = stagesCleared(e);
-  const tabs = EDITIONS.map((X, i) => `<button class="st-tab ${i === e ? 'on' : ''} ${editionUnlocked(i) ? '' : 'locked'}" style="--edc:${X.color}" data-edtab="${i}">${editionUnlocked(i) ? '' : '🔒'}${X.name}<small>${X.title}</small></button>`).join('')
+  const tabs = EDITIONS.map((X, i) => `<button class="st-tab ${i === e ? 'on' : ''} ${editionUnlocked(i) ? '' : 'locked'}" style="--edc:${X.color}" data-edtab="${i}">${editionUnlocked(i) ? '' : '🔒'}${X.name}<small>${editionUnlocked(i) ? X.title : '？？？'}</small></button>`).join('')
     + `<button class="st-tab" style="--edc:#5aa8ff" data-edtab="ura">裏ストーリー<small>魔王のくせになまいきだ。</small></button>`;
   const list = D.chapters.map((C, ci) => {
     const open = chapterUnlocked(ci, e);
     const stg = [];
     for (let si = C.from; si <= C.to; si++) {
       const S = D.stages[si], ok = stageUnlocked(si, e), done = si < sc || ci < cc;
-      stg.push(`<button class="st-stg ${done ? 'done' : ''} ${S.legend ? 'legend' : S.boss ? 'boss' : ''}" data-stage="${e}:${ci}:${si}" ${ok ? '' : 'disabled'} title="${S.name}">${ok ? '' : '🔒'}${si - C.from + 1}${S.legend ? '👑' : S.boss ? '★' : ''}<small>${S.name}</small></button>`);
+      stg.push(`<button class="st-stg ${done ? 'done' : ''} ${ok && S.legend ? 'legend' : ok && S.boss ? 'boss' : ''}" data-stage="${e}:${ci}:${si}" ${ok ? '' : 'disabled'} title="${ok ? S.name : '？？？'}">${ok ? '' : '🔒'}${si - C.from + 1}${ok && S.legend ? '👑' : ok && S.boss ? '★' : ''}<small>${ok ? S.name : '？？？'}</small></button>`);   // まだ遊べないステージは名前を隠す
     }
+    if (!open) return `<div class="st-ch locked"><h4>🔒 第${ci + 1}章 ？？？</h4><p>前の章をクリアすると、どんな章かが明らかになる</p></div>`;   // まだ遊べない章は中身を隠す
     return `<div class="st-ch ${open ? '' : 'locked'}"><h4>${open ? '' : '🔒'}${C.name}${ci < cc ? '<em>✔クリア</em>' : ''}</h4>
-      <p>${C.hint}／勇者：${C.tactic}／初期異常種${Math.min(INIT_VARIANT_MAX, C.sealed || 0)}体</p>${C.rec ? `<p class="st-rec">${C.rec}</p>` : ''}${C.twist ? twistHTML(C.twist) : ''}<div class="st-stages">${stg.join('')}</div></div>`;
+      <p>${C.hint}／勇者：${C.tactic}／初期異常種${Math.min(INIT_VARIANT_MAX, C.sealed || 0)}体</p>${C.rec ? `<p class="st-rec">${C.rec}</p>` : ''}${C.twist ? twistHTML(C.twist) : ''}${typeof threatHTML === 'function' ? threatHTML(e, ci) : ''}<div class="st-stages">${stg.join('')}</div></div>`;
   }).join('');
   return `<h3 data-t="ストーリー">ストーリー</h3>
     <div class="st-tabs">${tabs}</div>
@@ -12234,3 +12260,44 @@ function ttTrophiesHTML() {
 }
 bootGame();
 window.__title = { TT, titleShow, titleHide, ttSetView, ttGo, ttStart, ttStartStage, ttModal, ttTapAt: (x, y) => ttTapCrowd({ clientX: x, clientY: y }), modes: () => TT.modes };
+
+// ----- 章ごとの「勇者に勝てる魔物のLv」の目安 -----
+// その章でいちばん強い勇者パーティ（全ウェーブ中の最大）を、魔物1体で倒せる最低Lvを系統ごとに計算する。
+// 勝ち負け＝（魔物HP×魔物の毎秒ダメージ）と（パーティ合計HP×パーティ合計の毎秒ダメージ）の比較。僧侶の回復ぶん、パーティHPを少し上乗せ
+function heroAvgFor(req, e, prog) {
+  if (HERO_TYPES[req] && HERO_TYPES[req].persona) { const S = HERO_TYPES[req]; return { hp: S.hp, dps: S.atk / (S.atkInt / HERO_PACE), heal: S.role === 'healer' }; }
+  const E = EDITIONS[e], maxTier = E.tierLo + Math.min(E.tierHi - E.tierLo, Math.floor(prog * (E.tierHi - E.tierLo + 1))), minTier = Math.max(1, E.tierLo - 1);
+  const arches = REQ_ARCH[req] || [req];
+  let pool = HERO_DATA.filter(d => !d.boss && arches.includes(d.arch) && d.tier <= maxTier && d.tier >= minTier);
+  if (!pool.length) { const any = HERO_DATA.filter(d => !d.boss && arches.includes(d.arch)); if (!any.length) { const S = HERO_TYPES[req]; return S ? { hp: S.hp, dps: S.atk / (S.atkInt / HERO_PACE), heal: S.role === 'healer' } : null; }
+    const mt = Math.min(...any.map(d => d.tier)); pool = any.filter(d => d.tier === mt); }
+  let hp = 0, dps = 0, wt = 0, heal = 0;
+  for (const d of pool) { const S = HERO_TYPES[personaId(d.no)], w = d.tier === maxTier ? 3 : 1; if (!S) continue; hp += S.hp * w; dps += S.atk / (S.atkInt / HERO_PACE) * w; heal += (S.role === 'healer' ? 1 : 0) * w; wt += w; }
+  return wt ? { hp: hp / wt, dps: dps / wt, heal: heal / wt > 0.5 } : null;
+}
+function chapterThreat(e, ci) {
+  const D = ED_DATA[e], C = D.chapters[ci], E = EDITIONS[e], dif = DIFF(), last = Math.max(1, D.stages.length - 1);
+  let best = 0;
+  for (let si = C.from; si <= C.to; si++) for (const wv of D.stages[si].waves || []) {
+    const prog = si / last, scale = 1 + 0.06 * ci;
+    let hp = 0, dps = 0, heals = 0;
+    const party = [...wv.party]; for (let k = 0; k < (dif.extra || 0); k++) party.push('warrior');
+    for (const r of party) { const a = heroAvgFor(r, e, prog); if (!a) continue; hp += a.hp; dps += a.dps; if (a.heal) heals++; }
+    hp *= HERO_HP_MUL * scale * E.hpMul * dif.heroHp * (1 + 0.15 * heals); dps *= scale * E.atkMul * dif.heroAtk;
+    best = Math.max(best, hp * dps);
+  }
+  const out = {};
+  for (const g of Object.keys(EVO)) {
+    const t = EVO[g].tree; out[g] = 0;
+    for (let i = 0; i < t.length; i++) { const S = MONSTERS[t[i]]; if (!S) continue; if (S.hp * (S.atk / Math.max(0.2, S.atkInt || 1)) >= best) { out[g] = i + 1; break; } }
+  }
+  return out;
+}
+const isAdminView = () => window.YD_ADMIN === true || (typeof shopOp === 'function' && shopOp());
+const THREAT_NAME = { moss: 'コケ', bug: 'ムシ', lizard: 'リザード', mana: 'デーモン', aqua: '水棲', turtle: 'カメ', element: '精霊', skel: 'ガイコツ', dragon: 'ドラゴン', lilith: 'リリス' };
+function threatHTML(e, ci) {
+  if (!isAdminView()) return '';   // 管理者（運営者モード／公開版の管理者アカウント）だけに表示
+  const t = chapterThreat(e, ci);
+  const chips = Object.keys(t).map(g => `<span class="thr ${t[g] ? '' : 'no'}" title="${EVO[g].name}">${(id => iconHTML('chr:' + id, 18))(EVO[g].tree[Math.max(0, (t[g] || EVO[g].tree.length) - 1)])}<b>${THREAT_NAME[g] || EVO[g].name.replace('系', '')}</b>${t[g] ? `Lv${t[g]}〜` : '✕'}</span>`).join('');
+  return `<div class="st-thr"><small>🛡 管理者用｜この章の勇者パーティに<b>1体で勝てる</b>魔物の目安</small>${chips}</div>`;
+}
