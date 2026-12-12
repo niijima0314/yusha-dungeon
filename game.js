@@ -9543,8 +9543,8 @@ const SHOP = {
 let SHOP_D = null;
 // 運営者モード（動作確認用）：ショップの品をすべて持っている扱い・チケットは減らない
 const SHOP_OP_STORE = 'dungeonEcoShopOp_v1';
-const shopOp = () => loadJSON(SHOP_OP_STORE, false) === true;
-function setShopOp(on) { saveJSON(SHOP_OP_STORE, !!on); if (G && (G.phase === 'play' || G.phase === 'prep')) G.lureLv = on || shopData().owned.lure ? 1 : G.lureLv; }
+const shopOp = () => false;   // 公開版：運営者モードは使えない
+function setShopOp(on) { return; saveJSON(SHOP_OP_STORE, !!on); if (G && (G.phase === 'play' || G.phase === 'prep')) G.lureLv = on || shopData().owned.lure ? 1 : G.lureLv; }
 const tkCount = id => shopOp() ? 99 : (shopData().inv[id] | 0);
 function shopData() { if (!SHOP_D) { const d = loadJSON(SHOP_STORE, null); SHOP_D = { coins: 0, inv: {}, owned: {}, ...(d || {}) }; } return SHOP_D; }
 const shopSave = () => saveJSON(SHOP_STORE, shopData());
@@ -11847,7 +11847,6 @@ function ttModal(kind) {
       <div class="opt-row"><span>ツルハシ</span><div><b>${(PICK_SKINS.find(o => o.id === pickSkin) || PICK_SKINS[0]).name}</b><button class="obtn" data-tt="pick">変更する</button></div></div>
       <div class="opt-row"><span>シード指定</span><div><input id="ttSeedIn" inputmode="numeric" maxlength="6" value="${MAP_SEED}"><button class="obtn" data-tt="seedset">決定</button><button class="obtn" data-tt="seedrnd">ランダム</button></div></div>
       <p class="opt-desc">同じシード値なら、同じ地形・水源配置のダンジョンになります（6桁の数字）。</p>
-      <div class="opt-row"><span>運営者モード</span><div><button class="obtn tgl ${shopOp() ? 'on' : ''}" data-tt="shopop">${shopOp() ? 'ON：ショップの品をすべて使える（チケット無制限）' : 'OFF'}</button></div></div>
       <div class="opt-row"><span>全編解放</span><div><button class="obtn tgl ${debugAll() ? 'on' : ''}" data-tt="dbgall">${debugAll() ? 'ON：全編・全章・全ステージ解放中' : 'OFF'}</button></div></div>
       <p class="opt-desc">デバッグ用：ONにすると第一編〜第三編のすべての章・ステージを選べます（クリア記録は消えません）。</p>
       ${typeof heroLvOptionHTML === 'function' ? heroLvOptionHTML() : ''}`;
@@ -11906,7 +11905,7 @@ if (titleEl && titleEl.addEventListener) titleEl.addEventListener('click', e => 
   if (t.dataset.dot) { ttGo(+t.dataset.dot); return; }
   const a = t.dataset.tt;
   if (a && a.startsWith('buy:')) { shopBuy(a.slice(4)); return; }
-  if (a === 'shopop') { setShopOp(!shopOp()); Sound.play('card'); ttToast(shopOp() ? '運営者モードON：ショップの品をすべて使えます' : '運営者モードOFF'); ttModal('option'); ttBuildKeepView(); return; }   // ショップで購入
+  if (a === 'shopop') { return; setShopOp(!shopOp()); Sound.play('card'); ttToast(shopOp() ? '運営者モードON：ショップの品をすべて使えます' : '運営者モードOFF'); ttModal('option'); ttBuildKeepView(); return; }   // ショップで購入
   if (a === 'start') { Sound.play('pikon'); ttSetView('modes'); }
   else if (a === 'option') { Sound.play('pikon'); ttModal('option'); }
   else if (a === 'dioOn' || a === 'dioOff') { setDiorama(a === 'dioOn'); Sound.play('card'); ttToast(DIO.on ? 'ダンジョンの質感：ジオラマ' : 'ダンジョンの質感：クラシック'); ttModal('option'); }
