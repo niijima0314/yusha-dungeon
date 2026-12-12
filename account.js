@@ -41,7 +41,7 @@
     b.innerHTML = `<span>👤 ${esc(me.name)}</span><button type="button">ログアウト</button>`;
     b.querySelector('button').onclick = () => { if (confirm(`${me.name} さんをログアウトしますか？（データはこの端末に残ります）`)) { rawRemove.call(ls, CUR); location.reload(); } };
     document.body.appendChild(b);
-    const tick = () => { const t = document.getElementById('title'); b.style.display = t && t.classList.contains('show') ? '' : 'none'; };
+    const tick = () => { const t = document.getElementById('title'), box = document.querySelector('#title .tm-box'); const modal = box && box.offsetParent !== null; b.style.display = t && t.classList.contains('show') && !modal ? '' : 'none'; };   // ストーリーなどの窓を開いている間は隠す（ボタンにかぶらないように）
     setInterval(tick, 500); tick();
   }
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -2172,6 +2172,14 @@ body #menuPanel #volBox b { color: var(--df-brass) !important; }
 body #inspect td [style*="color"], body #inspect td b[style], body #inspect td span[style] { filter: brightness(.55) saturate(1.5); }
 body.menuOpen #heroTelop { opacity: 0 !important; pointer-events: none; }
 body #menuPanel { max-height: calc(100vh - var(--top-h, 60px) - var(--dock-h, 90px) - 16px); overflow-y: auto; }
+/* ストーリー：遊び方の案内・たためる注意書き・選んだ章を光らせる */
+#title .tm-box.story .st-pick { margin: 8px 0 4px; padding: 6px 10px; font-weight: bold; color: #6a3c00; background: #fff1b8; border: 2px dashed #e0a020; text-align: center; }
+#title .tm-box.story details.st-reset > summary { cursor: pointer; font-weight: bold; list-style: none; }
+#title .tm-box.story details.st-reset > summary::-webkit-details-marker { display: none; }
+#title .tm-box.story details.st-reset:not([open]) { padding-top: 6px; padding-bottom: 6px; }
+#title .st-flash { animation: stFlash 1.4s ease-out 1; }
+@keyframes stFlash { 0%, 40% { box-shadow: 0 0 0 4px #ffd23a, 0 0 22px #ffd23a; } 100% { box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { #title .st-flash { animation: none; } }
 
 /* ===== 公開版：アカウント画面（鉄と羊皮紙） ===== */
 #acctGate { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 16px;

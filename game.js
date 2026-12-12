@@ -11764,6 +11764,14 @@ function twistHTML(T) {
   const col = T.type === 'lv2' ? '#80e0ff' : T.type === 'nm' ? NM_CATS[T.cat].col : '#ffc0e0';
   return `<div class="st-twist" style="--twc:${col}">${iconHTML('chr:' + T.id, 44)}<div><b>章の特色<em>${tag}</em></b><span>${T.text}</span></div></div>`;
 }
+// ストーリー：編を選んだら、ステージを選ぶ一覧（最初の遊べる章）まで自動でスクロールし、少し光らせる
+function ttStoryJump() {
+  const box = document.querySelector('#title .tm-box.story'); if (!box) return;
+  const ch = box.querySelector('.st-ch:not(.locked) .st-stg:not([disabled])') ? [...box.querySelectorAll('.st-ch:not(.locked)')].pop() : box.querySelector('.st-list');
+  const tg = ch || box.querySelector('.st-head'); if (!tg) return;
+  const sc = tg.closest('.tm-body') || box; const top = tg.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 12;
+  sc.scrollTo({ top, behavior: 'smooth' }); tg.classList.remove('st-flash'); void tg.offsetWidth; tg.classList.add('st-flash');
+}
 function ttStoryHTML() {
   const e = Math.max(0, Math.min(EDITIONS.length - 1, TT.storyEd | 0)), E = EDITIONS[e], D = ED_DATA[e], cc = chaptersCleared(e), sc = stagesCleared(e);
   const tabs = EDITIONS.map((X, i) => `<button class="st-tab ${i === e ? 'on' : ''} ${editionUnlocked(i) ? '' : 'locked'}" style="--edc:${X.color}" data-edtab="${i}">${editionUnlocked(i) ? '' : '🔒'}${X.name}<small>${X.title}</small></button>`).join('')
@@ -11780,7 +11788,8 @@ function ttStoryHTML() {
   }).join('');
   return `<h3 data-t="ストーリー">ストーリー</h3>
     <div class="st-tabs">${tabs}</div>
-    <p class="st-reset">🔄 ※新章ではレベル・所持金が初期状態（Lv.1）にリセットされ、新たな環境でのスタートとなります（図鑑・解放キャラは引き継がれます）。同じ章の中では次のステージへ引き継がれ、強化に使う掘りパワーは新章の開始時に前章より50%多く配布されます（第1章+${chapterPow(0)}→第2章+${chapterPow(1)}→第3章+${chapterPow(2)}…）。強化はいつでも「強化リセット」で全額返還できます</p>
+    <p class="st-pick">👇 下の章から、遊ぶステージ（番号）を選んでください</p>
+    <details class="st-reset"><summary>🔄 章が変わるとレベルなどがリセットされます（くわしく）</summary>※新章ではレベル・所持金が初期状態（Lv.1）にリセットされ、新たな環境でのスタートとなります（図鑑・解放キャラは引き継がれます）。同じ章の中では次のステージへ引き継がれ、強化に使う掘りパワーは新章の開始時に前章より50%多く配布されます（第1章+${chapterPow(0)}→第2章+${chapterPow(1)}→第3章+${chapterPow(2)}…）。強化はいつでも「強化リセット」で全額返還できます</details>
     ${editionUnlocked(e) ? `<p class="st-head"><b>${E.name}「${E.title}」</b>：${E.desc}（全${D.stages.length}ステージ／クリア ${cc}/${D.chapters.length}章）</p>
     <div class="st-diff"><span class="dl">難易度</span>${Object.entries(DIFFICULTIES).map(([id, d]) => `<button class="tdiff ${id === titleDiff ? 'on' : ''}" data-diff="${id}">${d.name}</button>`).join('')}</div>
     <div class="st-list">${list}</div>` : `<p class="st-head">🔒 ${EDITIONS[e - 1].name}「${EDITIONS[e - 1].title}」の最終章（第${ED_DATA[e - 1].chapters.length}章）をクリアすると解放されます（オプションの「全編解放（デバッグ）」でも遊べます）。</p>`}`;
@@ -11894,7 +11903,7 @@ if (titleEl && titleEl.addEventListener) titleEl.addEventListener('click', e => 
   if (t.dataset.udadd || t.dataset.udrm !== undefined || t.dataset.udform !== undefined || t.dataset.udsort || t.dataset.udauto || t.dataset.udhint || t.dataset.udgo || t.dataset.udtarget || t.dataset.udlv) { uraDeckClick(t); return; }
   if (t.dataset.ttcat) { TT.cat = t.dataset.ttcat; TT.idx = 0; Sound.play('card'); ttqa('.tt-cat').forEach(b => b.classList.toggle('on', b.dataset.ttcat === TT.cat)); ttRenderModes(); return; }
   if (t.dataset.stage) { const [ed, ci, si] = t.dataset.stage.split(':').map(Number); ttStartStage(ed, ci, si); return; }
-  if (t.dataset.edtab) { Sound.play('card'); if (t.dataset.edtab === 'ura') { ttModal('uradeck'); return; } TT.storyEd = +t.dataset.edtab; ttModal('story'); return; }
+  if (t.dataset.edtab) { Sound.play('card'); if (t.dataset.edtab === 'ura') { ttModal('uradeck'); return; } const same = TT.storyEd === +t.dataset.edtab; TT.storyEd = +t.dataset.edtab; if (!same) ttModal('story'); setTimeout(ttStoryJump, same ? 0 : 60); return; }
   if (t.dataset.ui) { setUiScale(+t.dataset.ui); Sound.play('pikon'); ttModal('option'); return; }
   if (t.dataset.skin) { if (setPickSkin(t.dataset.skin)) { Sound.play(t.dataset.skin === 'pico' ? 'pico' : 'card'); ttToast(`${PICK_SKINS.find(o => o.id === t.dataset.skin).name}を装備した`); ttModal('pick'); ttBuildKeepView(); } return; }
   if (t.dataset.diff) {
