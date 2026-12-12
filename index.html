@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>勇者のくせに… ダンジョン生態系シミュレーション</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="fsl">
+<div id="app">
+  <header id="topbar">
+    <div class="stats">
+      <span id="sStage" class="stage">タイトル</span>
+      <span id="sWx" class="wx"></span>
+      <span>掘パワー <b id="sPower">0</b></span>
+      <span id="sTimeBox"><span id="sTimeL">時間</span> <b id="sTime">0</b><span id="sTimeU">秒</span></span>
+      <span>魔王 <b id="sMaou">玉座</b></span>
+      <span>勇者 <b id="sHero">-</b></span>
+    </div>
+    <div class="btns">
+      <button id="sideBtn" title="勇者パーティ・ミニマップを開く">☰ 勇者／マップ</button>
+      <button id="dmQuick" title="コメント弾幕の表示：ON / OFF">💬コメント弾幕：ON</button>
+      <button id="menuBtn" title="その他のメニュー（図鑑・演出・コメント・音・全画面など）">≡ メニュー</button>
+      <span class="group" title="ゲームスピード（キー 1/2/3）">
+        <button data-speed="1">1倍</button><button data-speed="2">2倍</button><button data-speed="3">3倍</button>
+      </span>
+      <span class="group">
+        <button id="jumpHero" title="勇者の位置へ（スペースで交互）">勇者へ</button><button id="jumpMaou" title="魔王の位置へ">魔王へ</button>
+      </span>
+      <button id="dexBtn" title="魔物・勇者図鑑">📖図鑑</button>
+      <button id="ecoBtn" title="バッテリー消費・発熱を抑える（描画30fps・低解像度・装飾省略）">🔋省エネ：OFF</button>
+      <button id="fxBtn" title="攻撃・スキルの派手な演出（OFFで軽量化）">エフェクト ON</button>
+      <button id="dmBtn" title="画面上部を流れる実況コメント・勇者と魔物のセリフ">コメント：ON</button>
+      <button id="dmSpd" title="コメントが流れる速さ（0.5x→1.0x→1.5x→2.0x）">コメント速度：1.0x</button>
+      <button id="crtBtn" title="走査線と四隅の暗さ（レトロ画面風）">CRT ON</button>
+      <button id="hdBtn" title="画面を最大2倍の細かさで描く（電池を多く使う）">高画質 OFF</button>
+      <button id="muteBtn">♪ ON</button>
+      <button id="fsBtn" title="画面いっぱいに表示（Fullscreen）">⛶全画面</button>
+      <button id="uiSizeBtn" title="UIの大きさ：小（画面広め）→標準→大（押しやすい）">UI：標準</button>
+    </div>
+    <div class="eco"><span class="el">生態</span> <span id="sEco">-</span></div>
+    <div class="say"><canvas id="maouIcon" width="16" height="16"></canvas><span id="sSay">……</span></div>
+  </header>
+
+  <main id="main">
+    <div id="wrapBox"><div id="wrap">
+      <canvas id="cv" width="960" height="544"></canvas>
+      <div id="overlay"></div>
+      <div id="inspect"></div>
+      <div id="blockTip"></div>
+    </div>
+    </div>
+    <aside id="side">
+      <section class="heroes fold-box" data-box="heroes">
+        <button class="fold" data-fold="heroes" title="開閉">▼</button>
+        <h4 id="heroHead">勇者パーティ</h4>
+        <div id="heroList"></div>
+      </section>
+      <details class="help">
+        <summary>操作説明</summary>
+        <p>左クリック／ドラッグ：掘る（連続掘りでコンボ）<br>
+           土を長押し：ブロック調査<br>
+           魔法陣をクリック：召喚・起爆<br>
+           魔物をクリック：ステータス＆突然変異<br>
+           何もない通路をクリック：空振り（間引き）<br>
+           WASD・矢印・右ドラッグ：カメラ移動<br>
+           ホイール：拡大・縮小<br>
+           スペース：勇者／魔王へジャンプ<br>
+           勇者を長押し：勇者の詳細ステータス<br>
+           準備60秒 →「魔王設置ターン」で魔王を置くと開戦</p>
+      </details>
+      <section class="minibox fold-box" data-box="mini">
+        <button class="fold" data-fold="mini" title="開閉">▼</button>
+        <h4>ミニマップ</h4>
+        <canvas id="mini" width="160" height="200"></canvas>
+      </section>
+    </aside>
+  </main>
+
+  <section id="hud2" class="fold-box" data-box="hud2">
+    <button class="fold" data-fold="hud2" title="生態系モニターの開閉">▼</button>
+    <div id="armyBox" title="ダンジョン内の全魔物のHP・攻撃力・進化レベルを合算した戦力">
+      <div class="al">魔物総合力</div>
+      <div class="av"><span id="armyRank" class="rk">D</span><b id="armyPow">0</b></div>
+      <div class="as" id="armySub">魔物 0体</div>
+    </div>
+    <div id="ecoMon">
+      <div class="et">生態系モニター <span id="ecoTotal"></span></div>
+      <div class="eb" id="ecoBar"></div>
+      <div class="el" id="ecoLegend"></div>
+      <div class="er" id="ecoReport">—</div>
+    </div>
+  </section>
+
+  <div id="msg">ようこそ破壊神さま。モードを選んでください。</div>
+
+  <!-- 親指アクションドック（PC・スマホ共通） -->
+  <footer id="controls" class="dock">
+    <div class="dock-main">
+      <button class="ready" id="tReady" title="準備時間をスキップして魔王設置ターンへ"><i>✅</i><b>準備完了</b></button>
+      <button class="tool maou" data-tool="maou" id="tMaou"><i>👑</i><b>魔王設置</b></button>
+      <button class="maouSame" id="tMaouSame" title="前回と同じ場所にすぐ置いて開始"><i>⚡</i><b>前回位置</b></button>
+      <button class="tool on" data-tool="dig"><i>⛏</i><b>ツルハシ</b></button>
+      <button class="tool" data-tool="inspect" title="タップしたブロック・魔物・勇者・魔法陣の詳細を表示"><i>🔍</i><b>虫眼鏡</b></button>
+      <button id="tLock" title="ONの間は1本指ドラッグが画面スクロール専用になり、誤って掘らない"><i>🔓</i><b>カメラロック</b></button>
+    </div>
+    <div class="dock-sub">
+      <button class="tool" data-tool="mimic"><i>🎁</i><b>ミミック</b><span id="tMimic">（10）</span></button>
+      <button class="tool" data-tool="swamp"><i>🟣</i><b>泥沼</b><span id="tSwamp">（5）</span></button>
+      <button class="tool" data-tool="cull" title="魔物を2回タップで間引く（体内の養分・魔分が周りの土へ還る）"><i>✂</i><b>間引き</b></button>
+      <button class="tool" data-tool="lure" id="tLure" style="display:none" title="誘導ツルハシ：通路をタップすると、周り4マスの魔物がそこへ集まってくる（コケ・エレメントは除く）"><i>🧲</i><b>誘導</b></button>
+      <button class="tool" data-tool="fill" title="通路を土に戻して塞ぐ（勇者・魔物がいるマスは不可）"><i>🧱</i><b>埋め戻し</b><span>（15）</span></button>
+      <button id="toTitle"><i>🏠</i><b>タイトルへ</b></button>
+    </div>
+    <div id="uraDock" class="dock-ura"></div>
+  </footer>
+  <div id="legend"></div>
+</div>
+<div id="uraTop"></div>
+<div id="uraRing"></div>
+<div id="uraCards"></div>
+<div id="placeBanner">👑 魔王を設置する場所をタップしてください！</div>
+<div id="title" class="show"></div>
+<script src="data.js"></script>
+<script src="audio.js"></script>
+<script src="render.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
