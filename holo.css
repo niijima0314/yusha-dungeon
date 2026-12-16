@@ -1,0 +1,492 @@
+/* =====================================================================
+   試作：選択画面を「空中に浮かぶホログラム」に
+   ・半透明のガラス板＋シアンの発光フチ＋走査線＋角のブラケット
+   ・少し傾いた3Dの板が、ふわふわ浮く（それぞれ少しずつタイミングがずれる）
+   ・開くときは光の線から縦に広がる（投影される感じ）
+   ・指／マウスの位置で板が少し傾く（holo.js）
+   対象：タイトルの各画面（ストーリー・オプション・ショップ等）、モード選択のカード、
+         ゲーム中のメニュー、ゲーム中の選択ウィンドウ
+   ===================================================================== */
+:root {
+  --hg: #4dffd2;            /* ホロの主色（シアングリーン） */
+  --hg2: #3ab0ff;           /* 副色（青） */
+  --hgText: #dcfff7;
+  --hgGlass: rgba(4, 26, 34, .62);
+  --hgGlass2: rgba(8, 44, 56, .50);
+}
+@keyframes hgFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }   /* 傾けない：上下にふわっと浮くだけ */
+@keyframes hgOpen { 0% { clip-path: inset(49.5% 0 49.5% 0); filter: brightness(3); } 35% { clip-path: inset(49.5% 0 49.5% 0); filter: brightness(2.2); } 100% { clip-path: inset(0 0 0 0); filter: none; } }
+@keyframes hgScan { 0% { background-position: 0 0, 0 -120%; } 100% { background-position: 0 0, 0 220%; } }
+@keyframes hgBlink { 0%, 100% { opacity: .9; } 50% { opacity: .45; } }
+@keyframes hgGrid { 0% { background-position: 0 0, 0 0; } 100% { background-position: 0 40px, 40px 0; } }
+@keyframes hgRise { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: .9; } 100% { transform: translateY(-110vh); opacity: 0; } }
+
+/* ---- 共通のホロ板 ---- */
+.tt-modal .tm-box, #overlay .card, body.menuOpen #menuPanel {
+  background:
+    repeating-linear-gradient(0deg, rgba(77,255,210,.045) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, transparent 0%, rgba(77,255,210,.10) 50%, transparent 100%),
+    linear-gradient(160deg, var(--hgGlass2), var(--hgGlass)) !important;
+  background-size: 100% 100%, 100% 30%, 100% 100% !important;
+  background-repeat: no-repeat, no-repeat, no-repeat !important;
+  animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .55s !important;
+  border: 1px solid rgba(77,255,210,.75) !important;
+  border-image: none !important;
+  border-radius: 10px !important;
+  box-shadow: 0 0 0 1px rgba(58,176,255,.25), 0 0 22px rgba(77,255,210,.45), 0 18px 50px rgba(0,0,0,.55), inset 0 0 26px rgba(77,255,210,.16) !important;
+  -webkit-backdrop-filter: blur(5px) saturate(1.3); backdrop-filter: blur(5px) saturate(1.3);
+  color: var(--hgText) !important;
+}
+.tt-modal .tm-box, #overlay .card { position: relative; }
+/* 浮遊（板の外側の入れ物で動かすと中のスクロールに影響しない） */
+.tt-modal.show .tm-box { transform-style: preserve-3d; animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .55s, hgFloat 7s ease-in-out infinite .6s !important; }
+#overlay .card { animation: hgOpen .5s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .5s, hgFloat 7.5s ease-in-out infinite .6s !important; --rx: 4deg; --ry: 3deg; }
+/* 角のブラケット（四隅のL字） */
+.tt-modal .tm-box::before, #overlay .card::before {
+  content: ''; position: absolute; inset: -6px; pointer-events: none; z-index: 5;
+  background:
+    linear-gradient(var(--hg), var(--hg)) top left / 18px 2px, linear-gradient(var(--hg), var(--hg)) top left / 2px 18px,
+    linear-gradient(var(--hg), var(--hg)) top right / 18px 2px, linear-gradient(var(--hg), var(--hg)) top right / 2px 18px,
+    linear-gradient(var(--hg), var(--hg)) bottom left / 18px 2px, linear-gradient(var(--hg), var(--hg)) bottom left / 2px 18px,
+    linear-gradient(var(--hg), var(--hg)) bottom right / 18px 2px, linear-gradient(var(--hg), var(--hg)) bottom right / 2px 18px;
+  background-repeat: no-repeat; filter: drop-shadow(0 0 4px var(--hg)); animation: hgBlink 2.6s ease-in-out infinite;
+}
+/* 背景：暗い空間に、奥へ続く光の格子と、昇っていく光の粒 */
+.tt-modal.show {
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(77,255,210,.18), transparent 60%),
+    rgba(2, 10, 16, .78) !important;
+  perspective: 900px;
+}
+.tt-modal.show::before {
+  content: ''; position: absolute; left: -20%; right: -20%; bottom: -10%; height: 55%; pointer-events: none;
+  background-image: linear-gradient(rgba(77,255,210,.28) 1px, transparent 1px), linear-gradient(90deg, rgba(77,255,210,.28) 1px, transparent 1px);
+  background-size: 40px 40px; transform: rotateX(68deg); transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 90%); mask-image: linear-gradient(to top, #000 10%, transparent 90%);
+  animation: hgGrid 3s linear infinite;
+}
+.hg-dot { position: absolute; bottom: -10px; width: 3px; height: 3px; border-radius: 50%; background: var(--hg); box-shadow: 0 0 6px var(--hg); pointer-events: none; animation: hgRise linear infinite; }
+
+/* 見出し・文字の発光 */
+.tt-modal .tm-box h2, .tt-modal .tm-box h3, .tt-modal .tm-box .tm-title, #overlay .card h2, #overlay h2 {
+  color: #f0fffb !important; text-shadow: 0 0 6px var(--hg), 0 0 14px rgba(77,255,210,.6) !important; -webkit-text-stroke: 0 !important;
+  background: none !important; letter-spacing: .06em;
+}
+.tt-modal .tm-box p, .tt-modal .tm-box small, .tt-modal .tm-box li, #overlay .card p { color: #bff5ea !important; }
+
+/* ---- ボタン・タブ・カード：小さなホロ板 ---- */
+.tt-modal .tm-box button, .tt-modal .tm-box .st-tab, .tt-modal .tm-box .tdiff, #overlay .card button, html body #topbar #menuPanel button, html body #topbar #menuPanel .group button, .tt-cat {
+  background: linear-gradient(180deg, rgba(77,255,210,.16), rgba(58,176,255,.08)) !important;
+  border: 1px solid rgba(77,255,210,.55) !important; border-image: none !important;
+  color: var(--hgText) !important; text-shadow: 0 0 4px rgba(77,255,210,.7) !important;
+  box-shadow: 0 0 10px rgba(77,255,210,.22), inset 0 0 10px rgba(77,255,210,.10) !important;
+  border-radius: 7px !important; transition: transform .15s, box-shadow .15s, background .15s;
+}
+.tt-modal .tm-box button:hover, #overlay .card button:hover, #menuPanel button:hover, .tt-cat:hover {
+  transform: translateY(-2px) translateZ(10px); box-shadow: 0 0 18px rgba(77,255,210,.55), inset 0 0 14px rgba(77,255,210,.25) !important;
+}
+.tt-modal .tm-box button:active, #overlay .card button:active, #menuPanel button:active { transform: scale(.97); }
+/* 選択中・ONのもの：明るく光る */
+.tt-modal .tm-box .on, .tt-modal .tm-box button.on, .tt-modal .tm-box .st-tab.on, html body #topbar #menuPanel button.on, .tt-cat.on, .tt-modal .tdiff.on {
+  background: linear-gradient(180deg, rgba(77,255,210,.55), rgba(58,176,255,.30)) !important;
+  color: #02201a !important; text-shadow: none !important; box-shadow: 0 0 20px rgba(77,255,210,.75) !important;
+}
+/* ロック中：点線のフチで暗く */
+.tt-modal .tm-box .locked, .tt-modal .tm-box button.locked, .tt-card.locked {
+  background: rgba(10,30,36,.45) !important; border-style: dashed !important; border-color: rgba(77,255,210,.30) !important;
+  color: rgba(200,255,240,.45) !important; box-shadow: none !important; text-shadow: none !important;
+}
+/* ストーリーの章の箱・説明の箱 */
+.tt-modal .st-ch, .tt-modal .st-pick, .tt-modal .st-reset, .tt-modal .st-thr {
+  background: rgba(6,36,44,.45) !important; border: 1px solid rgba(77,255,210,.40) !important; border-radius: 8px !important;
+  color: var(--hgText) !important; box-shadow: inset 0 0 14px rgba(77,255,210,.10) !important;
+}
+.tt-modal .st-ch b, .tt-modal .st-ch h4, .tt-modal .st-ch .st-name { color: #9ffff0 !important; text-shadow: 0 0 6px rgba(77,255,210,.6) !important; }
+.tt-modal .st-pick { border-style: dashed !important; color: #ffe9a0 !important; }
+/* 閉じるボタン：赤い丸 → ホロの丸 */
+.tt-modal .tm-close, .tt-modal .tt-close, .tt-modal .tm-box .x {
+  background: rgba(255,80,110,.18) !important; border: 1px solid rgba(255,110,140,.8) !important; color: #ffd0da !important;
+  box-shadow: 0 0 14px rgba(255,90,120,.55) !important; border-radius: 50% !important;
+}
+
+/* ---- モード選択のカード（横に並ぶ板）：1枚ずつ違う角度でふわふわ ---- */
+.tt-card {
+  background: linear-gradient(165deg, rgba(8,48,60,.62), rgba(4,22,30,.72)) !important;
+  border: 1px solid rgba(77,255,210,.70) !important; border-image: none !important; border-radius: 12px !important;
+  box-shadow: 0 0 22px rgba(77,255,210,.40), 0 20px 40px rgba(0,0,0,.5), inset 0 0 24px rgba(77,255,210,.14) !important;
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  color: var(--hgText) !important;
+  animation: hgFloat 6.5s ease-in-out infinite !important;
+}
+.tt-card:nth-child(2n) { --ry: 4deg; animation-delay: -2s !important; } .tt-card:nth-child(3n) { --rx: 7deg; animation-delay: -4s !important; }
+.tt-card .tc-title { color: #f0fffb !important; text-shadow: 0 0 6px var(--hg), 0 0 12px rgba(77,255,210,.6) !important; }
+.tt-card .tc-sub, .tt-card .tc-desc { color: #b8f3e7 !important; }
+.tt-card .tc-rec { background: rgba(77,255,210,.2) !important; color: #e8fff9 !important; border: 1px solid rgba(77,255,210,.6) !important; }
+
+/* ---- ゲーム中のメニュー ---- */
+#menuPanel { border-radius: 10px !important; }
+#menuPanel { --rx: 3deg; --ry: -5deg; }
+body.menuOpen #menuPanel { animation: hgOpen .45s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .5s, hgFloat 8s ease-in-out infinite .5s !important; transform-origin: 70% 0; }
+html body #topbar #menuPanel #volBox { background: rgba(6,36,44,.45) !important; border: 1px solid rgba(77,255,210,.4) !important; }
+html body #topbar #menuPanel #volBox > b, html body #topbar #menuPanel #volBox label { color: var(--hgText) !important; }
+html body #topbar #menuPanel input[type=range] { accent-color: var(--hg) !important; }
+
+/* 動きを減らす設定の人：浮遊・走査線・格子を止める */
+@media (prefers-reduced-motion: reduce) {
+  .tt-modal .tm-box, #overlay .card, .tt-card, .tt-modal.show::before, .tt-modal .tm-box::before { animation: none !important; }
+  .hg-dot { display: none; }
+}
+/* ゲーム中の全画面ウィンドウ（図鑑など）：タブ・選択ボタンだけホロに */
+html body #overlay .dextabs button, html body #overlay .menu button {
+  background: linear-gradient(180deg, rgba(77,255,210,.16), rgba(58,176,255,.08)) !important; border: 1px solid rgba(77,255,210,.55) !important;
+  color: var(--hgText) !important; text-shadow: 0 0 4px rgba(77,255,210,.7) !important; box-shadow: 0 0 10px rgba(77,255,210,.22) !important; border-radius: 7px !important;
+}
+html body #overlay .dextabs button.on, html body #overlay .menu button.on { background: linear-gradient(180deg, rgba(77,255,210,.55), rgba(58,176,255,.30)) !important; color: #02201a !important; text-shadow: none !important; box-shadow: 0 0 18px rgba(77,255,210,.7) !important; }
+
+/* ===== レベルアップ（強化）画面もホロに ===== */
+html body #overlay .pw-wrap { background: radial-gradient(ellipse at 50% 110%, rgba(77,255,210,.16), transparent 60%) !important; }
+html body #overlay .pw-wrap .pw-card {
+  background:
+    repeating-linear-gradient(0deg, rgba(77,255,210,.045) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, rgba(8,48,60,.62), rgba(4,22,30,.74)) !important;
+  border: 1px solid rgba(77,255,210,.75) !important; border-image: none !important; border-radius: 12px !important;
+  box-shadow: 0 0 20px rgba(77,255,210,.40), 0 14px 34px rgba(0,0,0,.5), inset 0 0 22px rgba(77,255,210,.14) !important;
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  animation: hgOpen .5s cubic-bezier(.2,.9,.3,1) backwards, hgFloat 7s ease-in-out infinite .5s !important; --rx: 3deg; --ry: -2deg;
+  color: var(--hgText) !important;
+}
+html body #overlay .pw-wrap .pw-card:nth-child(3n+2) { animation-delay: 0s, -2.3s !important; --ry: 2deg; }
+html body #overlay .pw-wrap .pw-card:nth-child(3n) { animation-delay: 0s, -4.6s !important; --ry: 4deg; }
+html body #overlay .pw-wrap .pw-ic { background: rgba(4,26,34,.7) !important; border: 1px solid rgba(77,255,210,.7) !important; box-shadow: 0 0 10px rgba(77,255,210,.35), inset 0 0 10px rgba(77,255,210,.15) !important; }
+html body #overlay .pw-wrap .pw-head b, html body #overlay .pw-wrap .pw-card h3, html body #overlay .pw-wrap .pw-name { color: #f0fffb !important; text-shadow: 0 0 6px var(--hg), 0 0 12px rgba(77,255,210,.55) !important; }
+html body #overlay .pw-wrap .pw-lv, html body #overlay .pw-wrap .pw-lv b { color: #8ff8ff !important; text-shadow: 0 0 6px rgba(58,176,255,.8) !important; }
+html body #overlay .pw-wrap .pw-buy, html body #overlay .pw-wrap .pw-buy button, html body #overlay .pw-wrap button[data-act^="pbuy"] {
+  background: linear-gradient(180deg, rgba(77,255,210,.75), rgba(30,170,200,.55)) !important; border: 1px solid #b8fff0 !important;
+  color: #01201a !important; text-shadow: 0 1px 0 rgba(255,255,255,.4) !important; box-shadow: 0 0 18px rgba(77,255,210,.7) !important; border-radius: 9px !important;
+}
+html body #overlay .pw-wrap button[data-act^="pbuy"]:disabled, html body #overlay .pw-wrap .pw-buy button:disabled { background: rgba(10,40,48,.5) !important; color: rgba(200,255,240,.4) !important; box-shadow: none !important; border-style: dashed !important; }
+html body #overlay .pw-wrap .pw-row2, html body #overlay .pw-wrap .pw-mid, html body #overlay .pw-wrap .pw-now { background: rgba(4,30,38,.55) !important; border-color: rgba(77,255,210,.3) !important; }
+html body #overlay .pw-wrap .pw-dex, html body #overlay .pw-wrap .pw-dex button { background: rgba(58,176,255,.18) !important; border: 1px solid rgba(58,176,255,.7) !important; color: #d8f2ff !important; box-shadow: 0 0 10px rgba(58,176,255,.4) !important; }
+html body #overlay .pw-wrap .pw-gauge { background: rgba(0,0,0,.5) !important; border: 1px solid rgba(77,255,210,.35) !important; }
+html body #overlay .pw-wrap .pw-gauge i, html body #overlay .pw-wrap .pw-gauge b, html body #overlay .pw-wrap .pw-gauge span { background: linear-gradient(90deg, #3ab0ff, var(--hg)) !important; box-shadow: 0 0 8px var(--hg) !important; }
+html body #overlay .pw-wrap .pw-have, html body #overlay .pw-wrap .pw-have b { color: #9ffff0 !important; text-shadow: 0 0 8px rgba(77,255,210,.7) !important; }
+html body #overlay .pw-wrap .pw-reset, html body #overlay .pw-wrap .pw-reset button { background: rgba(255,80,110,.12) !important; border: 1px solid rgba(255,110,140,.6) !important; color: #ffd0da !important; }
+html body #overlay .pw-wrap h2 { color: #f0fffb !important; text-shadow: 0 0 8px var(--hg), 0 0 18px rgba(77,255,210,.6) !important; }
+
+/* ===== 画面を広く：上下の操作バーを隠して、ゲーム画面を最大に ===== */
+#topbar, #controls { transition: transform .28s cubic-bezier(.3,.8,.3,1), opacity .28s; }
+body.hgWide:not(.hgPeek) #topbar { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+body.hgWide:not(.hgPeek) #controls { transform: translateY(100%); opacity: 0; pointer-events: none; }
+body.hgWide.hgPeek #topbar, body.hgWide.hgPeek #controls { opacity: .96; }
+#hgDock { position: fixed; z-index: 75; right: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; pointer-events: none; }   /* 右端の真ん中に「つまみ」 */
+#hgDock button { pointer-events: auto; font: 700 13px/1 system-ui, sans-serif; padding: 9px 12px; border-radius: 10px; cursor: pointer;
+  background: linear-gradient(180deg, rgba(77,255,210,.22), rgba(58,176,255,.10)); border: 1px solid rgba(77,255,210,.75); color: #e8fffa;
+  text-shadow: 0 0 5px rgba(77,255,210,.8); box-shadow: 0 0 14px rgba(77,255,210,.4), inset 0 0 10px rgba(77,255,210,.15);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); white-space: nowrap; }
+#hgDock #hgTab { padding: 22px 7px; border-radius: 10px 0 0 10px; border-right: 0; font-size: 12px; animation: hgBlink 2.6s ease-in-out infinite; }
+#hgDock #hgMenu { display: flex; flex-direction: column; gap: 8px; max-width: 0; overflow: hidden; opacity: 0; transition: max-width .25s, opacity .2s, padding .25s; padding: 4px 0; }
+#hgDock.open #hgMenu { max-width: 220px; opacity: 1; padding: 4px 8px 4px 6px; }
+#hgDock button.go { background: linear-gradient(180deg, rgba(90,230,120,.55), rgba(40,150,80,.45)); border-color: #b8ffcc; }
+#hgDock button[hidden] { display: none; }
+#hgInfo { position: fixed; z-index: 74; left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); display: none; gap: 10px; align-items: center; pointer-events: none;
+  padding: 6px 12px; border-radius: 10px; font: 700 12px/1.2 system-ui, sans-serif; color: #dcfff7; text-shadow: 0 0 5px rgba(77,255,210,.7);
+  background: rgba(4,26,34,.55); border: 1px solid rgba(77,255,210,.6); box-shadow: 0 0 14px rgba(77,255,210,.3); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+#hgInfo b { color: #fff; } #hgInfo .t { color: #ffe38a; }
+body.hgWide:not(.hgPeek) #hgInfo { display: flex; }
+
+/* ===== 虫眼鏡（土の情報）・魔物情報・魔法陣の窓をホロに ===== */
+html body #inspect, html body #blockTip {
+  background:
+    repeating-linear-gradient(0deg, rgba(77,255,210,.045) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, rgba(8,44,56,.62), rgba(4,22,30,.80)) !important;
+  border: 1px solid rgba(77,255,210,.8) !important; border-image: none !important; border-radius: 10px !important;
+  box-shadow: 0 0 0 1px rgba(58,176,255,.25), 0 0 22px rgba(77,255,210,.45), 0 14px 40px rgba(0,0,0,.55), inset 0 0 22px rgba(77,255,210,.15) !important;
+  -webkit-backdrop-filter: blur(6px) saturate(1.3); backdrop-filter: blur(6px) saturate(1.3);
+  color: var(--hgText) !important;
+}
+html body #inspect.show, html body #blockTip.show { animation: hgOpen .4s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .4s, hgFloat 8s ease-in-out infinite .4s !important; --rx: 2deg; --ry: -4deg; }
+html body #inspect::before, html body #blockTip::before {
+  content: ''; position: absolute; inset: -5px; pointer-events: none; z-index: 5;
+  background:
+    linear-gradient(var(--hg), var(--hg)) top left / 14px 2px, linear-gradient(var(--hg), var(--hg)) top left / 2px 14px,
+    linear-gradient(var(--hg), var(--hg)) top right / 14px 2px, linear-gradient(var(--hg), var(--hg)) top right / 2px 14px,
+    linear-gradient(var(--hg), var(--hg)) bottom left / 14px 2px, linear-gradient(var(--hg), var(--hg)) bottom left / 2px 14px,
+    linear-gradient(var(--hg), var(--hg)) bottom right / 14px 2px, linear-gradient(var(--hg), var(--hg)) bottom right / 2px 14px;
+  background-repeat: no-repeat; filter: drop-shadow(0 0 4px var(--hg)); animation: hgBlink 2.6s ease-in-out infinite;
+}
+html body #inspect .ih b, html body #blockTip .bt, html body #blockTip h4 { color: #f0fffb !important; text-shadow: 0 0 6px var(--hg), 0 0 12px rgba(77,255,210,.55) !important; }
+html body #inspect .ih small, html body #inspect small { color: #9fd8cf !important; }
+html body #inspect td { border-bottom: 1px dashed rgba(77,255,210,.22) !important; color: #dcfff7 !important; }
+html body #inspect td:first-child { color: #7ff5e0 !important; font-weight: 700; text-shadow: 0 0 5px rgba(77,255,210,.5); }
+html body #inspect button, html body #blockTip button {
+  background: linear-gradient(180deg, rgba(77,255,210,.18), rgba(58,176,255,.08)) !important; border: 1px solid rgba(77,255,210,.6) !important; border-image: none !important;
+  color: var(--hgText) !important; text-shadow: 0 0 4px rgba(77,255,210,.7) !important; box-shadow: 0 0 10px rgba(77,255,210,.25), inset 0 0 10px rgba(77,255,210,.1) !important; border-radius: 8px !important;
+}
+html body #inspect .ix, html body #blockTip .x, html body #blockTip .tip-x, html body #blockTip button.close { background: rgba(255,80,110,.18) !important; border: 1px solid rgba(255,110,140,.8) !important; color: #ffd0da !important; box-shadow: 0 0 12px rgba(255,90,120,.5) !important; }
+/* 魔物情報の中の行動ボタン：色の意味は残して、ホロの光らせ方に */
+html body #inspect button[data-act*="mut"], html body #inspect button.mut { border-color: rgba(200,120,255,.8) !important; background: linear-gradient(180deg, rgba(190,110,255,.30), rgba(120,60,200,.18)) !important; box-shadow: 0 0 12px rgba(190,110,255,.45) !important; }
+html body #inspect button[data-act*="cull"], html body #inspect button.cull { border-color: rgba(255,140,90,.8) !important; background: linear-gradient(180deg, rgba(255,140,90,.28), rgba(200,80,40,.16)) !important; box-shadow: 0 0 12px rgba(255,140,90,.45) !important; }
+/* ゲージ（HP・満腹度など）の外枠をシアンに */
+html body #inspect .bar, html body #inspect .gauge, html body #blockTip .bar { background: rgba(0,0,0,.5) !important; border: 1px solid rgba(77,255,210,.35) !important; box-shadow: 0 0 6px rgba(77,255,210,.25); }
+html body #inspect .pred, html body #blockTip .pred, html body #blockTip .br { border-color: rgba(77,255,210,.3) !important; }
+
+/* ===== 図鑑：暗い空間に浮かぶホロのカード ===== */
+html body #overlay:has(.dextabs), html body #overlay:has(.dexgrid), html body #overlay:has(.dexbook) {
+  background:
+    radial-gradient(ellipse at 50% 110%, rgba(77,255,210,.18), transparent 60%),
+    linear-gradient(rgba(77,255,210,.05) 1px, transparent 1px) 0 0 / 100% 40px,
+    linear-gradient(90deg, rgba(77,255,210,.05) 1px, transparent 1px) 0 0 / 40px 100%,
+    rgba(2, 10, 16, .94) !important;
+}
+html body #overlay .dcard {
+  background: linear-gradient(165deg, rgba(8,48,60,.62), rgba(4,22,30,.78)) !important;
+  border: 1px solid rgba(77,255,210,.55) !important; border-image: none !important; border-radius: 8px !important;
+  box-shadow: 0 0 10px rgba(77,255,210,.25), inset 0 0 12px rgba(77,255,210,.10) !important; color: var(--hgText) !important;
+}
+html body #overlay .dcard.on:hover, html body #overlay .dcard.sel, html body #overlay .dcard.pressing { box-shadow: 0 0 20px rgba(77,255,210,.7), inset 0 0 14px rgba(77,255,210,.2) !important; transform: translateY(-2px); }
+html body #overlay .dcard.off { background: rgba(4,20,26,.55) !important; border-style: dashed !important; border-color: rgba(77,255,210,.25) !important; box-shadow: none !important; }
+html body #overlay .dcard.legend.on, html body #overlay .dcard.forbid.on { border-color: rgba(255,215,106,.85) !important; box-shadow: 0 0 16px rgba(255,215,106,.45), inset 0 0 12px rgba(255,215,106,.12) !important; }
+html body #overlay .dcard .dname, html body #overlay .dcard b { color: #e8fff9 !important; text-shadow: 0 0 4px rgba(77,255,210,.6) !important; }
+html body #overlay .dextree th, html body #overlay .dextree .dhead, html body #overlay .dexgrid .dhead { background: rgba(6,36,44,.7) !important; color: #9ffff0 !important; border-color: rgba(77,255,210,.4) !important; text-shadow: 0 0 6px rgba(77,255,210,.6) !important; }
+html body #overlay .dextree td:first-child, html body #overlay .dexcell { background: rgba(6,36,44,.45) !important; border-color: rgba(77,255,210,.3) !important; }
+html body #overlay .dexdetail {
+  background: repeating-linear-gradient(0deg, rgba(77,255,210,.045) 0 1px, transparent 1px 3px), linear-gradient(160deg, rgba(8,44,56,.80), rgba(4,22,30,.92)) !important;
+  border: 1px solid rgba(77,255,210,.85) !important; border-image: none !important; border-radius: 12px !important; color: var(--hgText) !important;
+  box-shadow: 0 0 26px rgba(77,255,210,.5), 0 20px 50px rgba(0,0,0,.6), inset 0 0 24px rgba(77,255,210,.15) !important;
+  animation: hgOpen .4s cubic-bezier(.2,.9,.3,1) backwards, hgFloat 8s ease-in-out infinite .4s !important; --rx: 3deg; --ry: -3deg;
+}
+html body #overlay h2 + div, html body #overlay .dexrate { color: #cffaf1 !important; }
+/* 図鑑の「くわしく」窓の外枠と、図鑑の本体 */
+html body #overlay .dexpop-box {
+  background: repeating-linear-gradient(0deg, rgba(77,255,210,.04) 0 1px, transparent 1px 3px), linear-gradient(160deg, rgba(6,34,44,.90), rgba(3,16,22,.95)) !important;
+  border: 1px solid rgba(77,255,210,.85) !important; border-image: none !important; border-radius: 12px !important;
+  box-shadow: 0 0 30px rgba(77,255,210,.45), 0 24px 60px rgba(0,0,0,.6), inset 0 0 26px rgba(77,255,210,.12) !important;
+  animation: hgOpen .45s cubic-bezier(.2,.9,.3,1) backwards !important;
+}
+html body #overlay .dexpop-box .dexdetail { animation: hgFloat 9s ease-in-out infinite !important; box-shadow: 0 0 16px rgba(77,255,210,.35), inset 0 0 18px rgba(77,255,210,.12) !important; }
+html body #overlay .dexpop-head { background: rgba(6,40,50,.7) !important; border-bottom: 1px solid rgba(77,255,210,.5) !important; color: #dcfff7 !important; }
+html body #overlay .dexpop-head .dph-t { color: #f0fffb !important; text-shadow: 0 0 6px var(--hg) !important; }
+html body #overlay .dexpop-head button, html body #overlay .dexpop-box .dpx { background: rgba(255,80,110,.18) !important; border: 1px solid rgba(255,110,140,.8) !important; color: #ffd0da !important; box-shadow: 0 0 12px rgba(255,90,120,.5) !important; }
+html body #overlay.dexmode .dexbook { background: transparent !important; }
+html body #overlay.dexmode .dexgrid, html body #overlay.dexmode .dextree { background: rgba(3,18,24,.55) !important; border: 1px solid rgba(77,255,210,.45) !important; border-image: none !important; box-shadow: 0 0 24px rgba(77,255,210,.25), inset 0 0 20px rgba(77,255,210,.08) !important; border-radius: 10px !important; }
+html body #overlay.dexmode { background:
+    radial-gradient(ellipse at 50% 110%, rgba(77,255,210,.18), transparent 60%),
+    linear-gradient(rgba(77,255,210,.05) 1px, transparent 1px) 0 0 / 100% 40px,
+    linear-gradient(90deg, rgba(77,255,210,.05) 1px, transparent 1px) 0 0 / 40px 100%,
+    rgba(2, 10, 16, .95) !important; }
+html body #overlay .dexdetail p, html body #overlay .dexdetail .dd-flavor, html body #overlay .dexdetail blockquote { background: rgba(6,36,44,.55) !important; color: #dcfff7 !important; border: 1px solid rgba(77,255,210,.35) !important; }
+/* 図鑑・強化などの全画面ウィンドウが開いている間は、左上の小さな状況表示と右端のつまみを隠す */
+body.ovOn #hgInfo, body.ovOn #hgDock { display: none !important; }
+/* 魔物情報の「生態」「特技」：羊皮紙用の焦げ茶の文字 → ホロの上で読める明るい色に（中の色分けされた文字はそのまま） */
+html body #inspect td.sk { color: #e6fff9 !important; text-shadow: 0 0 4px rgba(77,255,210,.35); }
+html body #inspect .ibar { background: rgba(0,0,0,.55) !important; border-color: rgba(77,255,210,.35) !important; }
+/* 図鑑一覧の外枠（金色の額縁）と見出し（系統＼Lv・Lv.1〜10）・系統の札をホロに */
+html body #overlay .dexbook .dexmat-wrap {
+  background: rgba(3,18,24,.55) !important; border: 1px solid rgba(77,255,210,.75) !important; border-image: none !important; border-radius: 10px !important;
+  box-shadow: 0 0 0 1px rgba(58,176,255,.25), 0 0 24px rgba(77,255,210,.40), inset 0 0 24px rgba(77,255,210,.10) !important;
+}
+html body #overlay .dexbook .dm-corner, html body #overlay .dexbook .dm-lv {
+  background: linear-gradient(180deg, rgba(10,60,72,.95), rgba(4,30,38,.95)) !important; color: #9ffff0 !important;
+  text-shadow: 0 0 6px rgba(77,255,210,.7) !important; box-shadow: inset 0 -1px 0 rgba(77,255,210,.6), 0 2px 6px rgba(0,0,0,.5) !important; border: 0 !important;
+}
+html body #overlay .dexbook .dm-lv.lg { color: #ffe9a0 !important; text-shadow: 0 0 6px rgba(255,215,106,.7) !important; }
+html body #overlay .dexbook .dm-g {
+  background: linear-gradient(90deg, rgba(8,44,56,.95), rgba(4,24,32,.95)) !important;
+  box-shadow: inset 4px 0 0 var(--gc), inset 0 0 0 1px rgba(77,255,210,.30), 4px 0 8px rgba(0,0,0,.5) !important;
+}
+html body #overlay .dexbook .dm-g small { color: #a8e8dc !important; }
+html body #overlay .dexbook .dexdetail { box-shadow: 0 0 16px rgba(77,255,210,.35), inset 0 0 18px rgba(77,255,210,.12) !important; }
+/* ===== 図鑑「くわしく」の中身を全部ホロにそろえる（金色・羊皮紙の残りをなくし、中の板は傾けない） ===== */
+html body #overlay .dexpop-box .dexdetail { animation: none !important; transform: none !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+html body #overlay #dexPop .dpv { background: repeating-conic-gradient(rgba(10,50,60,.9) 0 25%, rgba(5,30,38,.9) 0 50%) 0 0 / 16px 16px !important;
+  border: 1px solid rgba(77,255,210,.8) !important; border-image: none !important; border-radius: 8px !important; box-shadow: 0 0 16px rgba(77,255,210,.45), inset 0 0 14px rgba(77,255,210,.15) !important; }
+html body #overlay #dexPop .dtx > b, html body #overlay #dexPop .dtx h3, html body #overlay #dexPop .dname { color: #f0fffb !important; text-shadow: 0 0 6px var(--hg), 0 0 12px rgba(77,255,210,.55) !important; }
+html body #overlay #dexPop .dk { color: #7ff5e0 !important; text-shadow: 0 0 5px rgba(77,255,210,.5) !important; border-color: rgba(77,255,210,.45) !important; }
+html body #overlay #dexPop .dv { color: #e6fff9 !important; }
+html body #overlay #dexPop .drow { border-color: rgba(77,255,210,.2) !important; }
+html body #overlay #dexPop p.desc, html body #overlay #dexPop p.edfirst, html body #overlay #dexPop p.dvfun, html body #overlay #dexPop p.cnd {
+  background: rgba(6,36,44,.55) !important; color: #dcfff7 !important; border: 1px solid rgba(77,255,210,.40) !important; border-image: none !important; border-radius: 8px !important;
+  box-shadow: inset 0 0 14px rgba(77,255,210,.10) !important; font-family: inherit; }
+html body #overlay #dexPop .pvhead, html body #overlay #dexPop .pvhead b, html body #overlay #dexPop .dderive > b, html body #overlay #dexPop .dderive h4, html body #overlay #dexPop .dderive > div:first-child b { color: #9ffff0 !important; text-shadow: 0 0 6px rgba(77,255,210,.6) !important; }
+html body #overlay #dexPop .pvsp button { background: rgba(77,255,210,.10) !important; border: 1px solid rgba(77,255,210,.5) !important; color: #dcfff7 !important; box-shadow: none !important; border-radius: 6px !important; }
+html body #overlay #dexPop .pvsp button.on { background: linear-gradient(180deg, rgba(77,255,210,.6), rgba(58,176,255,.35)) !important; color: #02201a !important; box-shadow: 0 0 14px rgba(77,255,210,.6) !important; }
+html body #overlay #dexPop .pvwin { background: linear-gradient(180deg, rgba(8,44,56,.9), rgba(4,24,32,.92)) !important; border: 1px solid rgba(77,255,210,.65) !important; border-image: none !important; border-radius: 8px !important;
+  box-shadow: 0 0 12px rgba(77,255,210,.30), inset 0 0 12px rgba(77,255,210,.10) !important; }
+html body #overlay #dexPop .pvwin > b, html body #overlay #dexPop .pvwin .pvt, html body #overlay #dexPop .pvwin > div:first-child { color: #9ffff0 !important; text-shadow: 0 0 5px rgba(77,255,210,.6) !important; background: transparent !important; }
+html body #overlay #dexPop .pvwin canvas { border: 1px solid rgba(77,255,210,.35) !important; box-shadow: none !important; }
+html body #overlay #dexPop .pvcap, html body #overlay #dexPop .pvdesc { color: #bff5ea !important; background: transparent !important; }
+html body #overlay #dexPop .dderive { border-top: 1px solid rgba(77,255,210,.45) !important; }
+html body #overlay #dexPop .dv-item { background: rgba(6,36,44,.45) !important; border: 1px solid rgba(77,255,210,.30) !important; border-image: none !important; border-radius: 8px !important; box-shadow: none !important; }
+html body #overlay #dexPop .dv-item.cur { border-color: rgba(77,255,210,.85) !important; box-shadow: 0 0 14px rgba(77,255,210,.5), inset 0 0 12px rgba(77,255,210,.15) !important; }
+html body #overlay #dexPop .dv-pic { background: rgba(4,24,32,.9) !important; border: 1px solid rgba(77,255,210,.45) !important; box-shadow: none !important; }
+html body #overlay #dexPop .dv-now { background: rgba(77,255,210,.75) !important; color: #02201a !important; }
+html body #overlay #dexPop .dexpop-guide { border-color: rgba(77,255,210,.35) !important; color: #9fd8cf !important; }
+html body #overlay #dexPop .dv-item p, html body #overlay #dexPop .dv-item p.dvfun, html body #overlay #dexPop .dv-item p.cnd { border: 0 !important; border-left: 2px solid rgba(77,255,210,.35) !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; padding-left: 8px !important; }
+
+/* ===== 見やすさの調整（傾きをなくし、文字をくっきり） ===== */
+/* 大きな見出し：ぼやける強い光をやめ、細い縁取り＋控えめな光でくっきり */
+.tt-modal .tm-box h2, .tt-modal .tm-box h3, .tt-modal .tm-box .tm-title, #overlay .card h2, #overlay h2, .tt-card .tc-title,
+html body #overlay .pw-wrap h2, html body #overlay .pw-wrap .pw-head b, html body #inspect .ih b, html body #overlay #dexPop .dtx > b {
+  color: #f2fffc !important; -webkit-text-stroke: 0 !important; -webkit-text-fill-color: #f2fffc !important; background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; filter: none !important;
+  text-shadow: 0 1px 0 #001a16, 0 -1px 0 #001a16, 1px 0 0 #001a16, -1px 0 0 #001a16, 0 0 8px rgba(77,255,210,.35) !important;
+}
+.tt-card .tc-title { letter-spacing: .02em; }
+/* 選択中・ON：暗い文字はやめて、明るいフチ＋白い文字（どの明るさの上でも読める） */
+.tt-modal .tm-box .on, .tt-modal .tm-box button.on, .tt-modal .tm-box .st-tab.on, html body #topbar #menuPanel button.on, .tt-cat.on, .tt-modal .tdiff.on,
+html body #overlay .dextabs button.on, html body #overlay .menu button.on, html body #overlay #dexPop .pvsp button.on {
+  background: linear-gradient(180deg, rgba(77,255,210,.38), rgba(30,150,170,.32)) !important; color: #ffffff !important;
+  border: 2px solid #9ffff0 !important; text-shadow: 0 1px 2px #002a24 !important; box-shadow: 0 0 16px rgba(77,255,210,.6) !important;
+}
+/* ボタン・タブの文字：光をやめて影でくっきり */
+.tt-modal .tm-box button, .tt-modal .tm-box .st-tab, .tt-modal .tm-box .tdiff, #overlay .card button, html body #topbar #menuPanel button, .tt-cat,
+html body #inspect button, html body #overlay .dextabs button { text-shadow: 0 1px 2px rgba(0,20,18,.9) !important; color: #effffb !important; }
+/* モード選択の分類タブの小さい字（防衛編など）が赤茶で読めない → 明るく */
+.tt-cat small, .tt-cat .s, .tt-cat span:not(:first-child), .tt-cat i { color: #bff5ea !important; text-shadow: 0 1px 2px #001a16 !important; }
+/* モード選択のカード：斜めのしま模様と、編ごとの色を消してホロにそろえる */
+#title .tt-card::before { background: linear-gradient(180deg, rgba(77,255,210,.06), transparent 40%) !important; }
+#title .tt-card[class*="th-"] { background: linear-gradient(165deg, rgba(8,48,60,.80), rgba(4,22,30,.88)) !important; }
+.tt-card .tc-desc, .tt-card .tc-sub { color: #dcfff7 !important; text-shadow: 0 1px 2px #001a16 !important; }
+/* 説明文などの細かい字：少し明るく */
+.tt-modal .tm-box p, .tt-modal .tm-box small, .tt-modal .tm-box li, #overlay .card p { color: #d6fbf3 !important; text-shadow: 0 1px 2px rgba(0,20,18,.8); }
+/* 裏ストーリー：下の出撃バー（勇者を送り出す札）は隠さない。上のバーだけ隠す */
+body.ura.hgWide:not(.hgPeek) #controls { transform: none !important; opacity: 1 !important; pointer-events: auto !important; }
+/* ===== 受信BOX・実績・ツルハシ変更・ショップの一覧の行：白／黄色の札 → ホロの行（文字が読める色に） ===== */
+html body .tt-modal .tm-box .arow, html body .tt-modal .tm-box .mrow {
+  background: linear-gradient(180deg, rgba(10,52,64,.78), rgba(5,28,36,.85)) !important; border: 1px solid rgba(77,255,210,.45) !important; border-image: none !important;
+  border-radius: 10px !important; box-shadow: inset 0 0 14px rgba(77,255,210,.10) !important; color: #e6fff9 !important;
+}
+html body .tt-modal .tm-box .arow *, html body .tt-modal .tm-box .mrow * { color: inherit; -webkit-text-fill-color: currentColor; }
+html body .tt-modal .tm-box .arow b, html body .tt-modal .tm-box .arow strong, html body .tt-modal .tm-box .arow .an, html body .tt-modal .tm-box .arow .at,
+html body .tt-modal .tm-box .mrow b, html body .tt-modal .tm-box .mrow strong, html body .tt-modal .tm-box .mrow h4 {
+  color: #f2fffc !important; text-shadow: 0 1px 2px #001a16 !important; }
+html body .tt-modal .tm-box .arow small, html body .tt-modal .tm-box .arow p, html body .tt-modal .tm-box .arow span:not(.new):not(.tag),
+html body .tt-modal .tm-box .mrow p, html body .tt-modal .tm-box .mrow small, html body .tt-modal .tm-box .mrow div { color: #c8f4eb !important; text-shadow: 0 1px 2px #001a16 !important; }
+/* 達成済み・装備中・新着：金色の光るフチで区別（背景は暗いまま） */
+html body .tt-modal .tm-box .arow.ok, html body .tt-modal .tm-box .arow.on, html body .tt-modal .tm-box .arow.cur, html body .tt-modal .tm-box .mrow.new {
+  background: linear-gradient(180deg, rgba(60,56,20,.75), rgba(30,28,10,.85)) !important; border: 1px solid rgba(255,215,106,.85) !important;
+  box-shadow: 0 0 14px rgba(255,215,106,.35), inset 0 0 14px rgba(255,215,106,.12) !important; }
+html body .tt-modal .tm-box .arow.ok b, html body .tt-modal .tm-box .arow.ok .an, html body .tt-modal .tm-box .mrow.new b { color: #ffe9a0 !important; }
+/* 進み具合のバー */
+html body .tt-modal .tm-box .arow .bar, html body .tt-modal .tm-box .arow i.bar { background: rgba(0,0,0,.5) !important; box-shadow: inset 0 0 0 1px rgba(77,255,210,.3) !important; }
+/* NEWの札は赤のまま、文字は白 */
+html body .tt-modal .tm-box .mrow .new, html body .tt-modal .tm-box .mrow i, html body .tt-modal .tm-box .mrow .tag { color: #fff !important; }
+
+/* Safari（iPad）対策：スクロールする窓に「背景ぼかし」や「切り抜き」が残ると、
+   スクロールして出てきた行のボタン（金額など）が押すまで描かれないことがある → スクロールする窓では使わない */
+.tt-modal .tm-box, #overlay .card, html body #overlay .dexpop-box, html body #inspect, html body #blockTip, body.menuOpen #menuPanel {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; clip-path: none;
+}
+.tt-modal .tm-box { background-color: rgba(4,22,30,.92) !important; }
+.tt-modal .tm-box .obtn, .tt-modal .tm-box .arow { -webkit-transform: translateZ(0); transform: translateZ(0); }
+/* スクロールする窓（ショップ・実績・受信BOXなど）は、ずっと動かすとSafariで描き漏れが出やすいので浮遊を止める */
+.tt-modal.show .tm-box { animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .55s !important; transform: none !important; }
+/* 同じ画面の作り直し時は開く演出・浮遊を止める（チカチカ防止） */
+html body #overlay.hgStill .card { animation: hgScan 4.5s linear infinite !important; }
+html body #overlay.hgStill .pw-wrap .pw-card, html body #overlay.hgStill .pw-wrap .pw-card * { animation: none !important; }
+html body #overlay .pw-wrap .pw-card { animation: hgOpen .5s cubic-bezier(.2,.9,.3,1) backwards !important; }
+/* よく使う道具（左下に別表示） */
+#hgQuick { position: fixed; left: 10px; bottom: 12px; z-index: 60; display: none; flex-direction: column; gap: 8px; }
+#hgQuick.show { display: flex; }
+body.ovOn #hgQuick { display: none !important; }
+body:not(.hgWide) #hgQuick, body.hgPeek #hgQuick { bottom: calc(12px + var(--hgCtrlH, 0px)); }
+#hgQuick button { position: relative; width: 66px; height: 66px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: rgba(4,26,34,.78); border: 1px solid rgba(77,255,210,.55); color: #e6fff9; font-family: inherit; cursor: pointer;
+  box-shadow: 0 0 10px rgba(77,255,210,.25), inset 0 0 10px rgba(77,255,210,.1); -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#hgQuick button i { font-style: normal; font-size: 24px; line-height: 1; }
+#hgQuick button b { font-size: 11px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+#hgQuick button span { position: absolute; top: -6px; right: -6px; min-width: 20px; padding: 1px 5px; border-radius: 10px; font-size: 11px; font-weight: 700; background: #0b3a44; border: 1px solid #9ffff0; color: #f2fffc; }
+#hgQuick button span:empty { display: none; }
+#hgQuick button.on { background: rgba(30,150,130,.85); border: 2px solid #9ffff0; color: #fff; box-shadow: 0 0 16px rgba(77,255,210,.7), inset 0 0 12px rgba(255,255,255,.2); }
+#hgQuick button:active { transform: scale(.94); }
+/* 位置調整：左端の中央（下の情報パネルと重ならない） */
+#hgQuick, body:not(.hgWide) #hgQuick, body.hgPeek #hgQuick { left: 8px; bottom: auto; top: 50%; transform: translateY(-50%); }
+#hgQuick button { width: 74px; height: 64px; }
+#hgQuick button b { white-space: nowrap; font-size: 11.5px; letter-spacing: 0; }
+
+/* ================= 残りの画面もホロに（HUD・道具ボタン・王国カード・チケット・登録窓・お知らせ） ================= */
+/* 窓（羊皮紙・鉄枠）→ ホロのガラス板 */
+html body #topbar, html body #hud2 #armyBox, html body #hud2 #ecoMon, html body.fsl #ticker .say, html body #topbar .say, html body #heroTelop,
+html body #feverHud span, html body #logPanel .lg, html body #ecoCombo .ecb, html body #side section, html body #side .help, html body #ticketPop .tk-box {
+  border-image: none !important; border: 1px solid rgba(77,255,210,.55) !important; border-radius: 10px !important;
+  background: rgba(4,24,32,.82) !important; color: var(--hgText) !important; text-shadow: 0 1px 2px #000 !important;
+  box-shadow: 0 0 12px rgba(77,255,210,.22), inset 0 0 14px rgba(77,255,210,.08) !important; background-clip: padding-box !important;
+}
+html body #topbar { border-radius: 0 0 12px 12px !important; border-top: 0 !important; }
+html body #hud2 #armyBox, html body #feverHud span { border-color: rgba(120,220,255,.7) !important; }
+html body #logPanel .lg, html body #ecoCombo .ecb { border-radius: 8px !important; }
+html body #logPanel .lg.hl { border-color: #9ffff0 !important; color: #f2fffc !important; box-shadow: 0 0 14px rgba(77,255,210,.45) !important; }
+/* 窓の中の文字 */
+html body #hud2 #armyBox .al, html body #hud2 #ecoMon .et, html body #side h4, html body #side .help summary { color: #9ffff0 !important; }
+html body #hud2 #armyBox .av b { color: #f2fffc !important; text-shadow: 0 0 8px rgba(77,255,210,.6), 0 1px 2px #000 !important; }
+html body #hud2 #armyBox .as, html body #hud2 #ecoMon .el, html body #side .help p { color: #c8eee6 !important; }
+html body #hud2 #ecoMon .eb, html body #inspect .ibar { background: rgba(0,0,0,.55) !important; border: 1px solid rgba(77,255,210,.35) !important; }
+html body #hud2 #ecoMon .er .good { color: #7dffa0 !important; } html body #hud2 #ecoMon .er .warn { color: #ffd86a !important; }
+html body #hud2 #ecoMon .er .bad { color: #ff7a80 !important; } html body #hud2 #ecoMon .er .info { color: #8fd8ff !important; }
+html body #ecoCombo .ecb b { color: #9ffff0 !important; } html body #ecoCombo .ecb small { color: #c8eee6 !important; }
+html body #heroTelop .tl-txt { color: #f2fffc !important; }
+html body #heroTelop .tl-tag { background: rgba(255,80,110,.25) !important; border: 1px solid #ff9ab0 !important; color: #ffe0e8 !important; text-shadow: none !important; }
+html body #topbar .stats b { color: #9ffff0 !important; } html body #topbar .stats .stage { color: #f2fffc !important; }
+html body #topbar .say span { color: #e6fff9 !important; }
+/* ボタン（上のバー・下の道具・畳みボタン） */
+html body #topbar .btns button, html body .dock button, html body #hud2 .fold, html body #ticketBtn {
+  background: rgba(8,44,56,.78) !important; color: #e6fff9 !important; border: 1px solid rgba(77,255,210,.5) !important; border-radius: 8px !important;
+  box-shadow: 0 0 8px rgba(77,255,210,.18), inset 0 0 8px rgba(77,255,210,.08) !important; text-shadow: 0 1px 2px #000 !important; background-image: none !important;
+}
+html body #topbar .btns button.on, html body #topbar .btns [data-speed].on, html body .dock button.tool.on, html body .dock #tLock.on {
+  background: rgba(30,150,130,.88) !important; color: #fff !important; border: 2px solid #9ffff0 !important; box-shadow: 0 0 14px rgba(77,255,210,.6) !important;
+}
+html body .dock button.tool.on::before { color: #fff !important; }
+html body #controls .ready:not(:disabled) { background: rgba(40,170,110,.85) !important; border-color: #9fffc8 !important; }
+html body #controls .tool.maou:not(:disabled) { background: rgba(120,70,170,.75) !important; border-color: #d8a8ff !important; }
+html body #controls #toTitle { background: rgba(150,40,70,.6) !important; border-color: #ff9ab0 !important; }
+html body .dock button:disabled, html body #topbar .btns button:disabled { background: rgba(10,30,36,.6) !important; color: rgba(200,255,240,.35) !important; border-style: dashed !important; box-shadow: none !important; }
+html body #topbar .btns button.isoff { background: rgba(10,30,36,.7) !important; color: #8fb8b0 !important; }
+/* 下の道具の台 */
+html body #controls { background: linear-gradient(180deg, rgba(4,26,34,.88), rgba(2,14,20,.95)) !important; border-top: 1px solid rgba(77,255,210,.6) !important; box-shadow: 0 -4px 16px rgba(77,255,210,.18) !important; }
+/* チケット窓 */
+html body #ticketPop .tk-box h3 { color: #f2fffc !important; text-shadow: 0 0 8px rgba(77,255,210,.4), 0 1px 2px #000 !important; }
+html body #ticketPop .tk-box p, html body #ticketPop small { color: #c8eee6 !important; }
+html body #ticketPop button { background: rgba(8,44,56,.85) !important; color: #e6fff9 !important; border: 1px solid rgba(77,255,210,.5) !important; border-radius: 8px !important; box-shadow: none !important; }
+html body #ticketPop button b { color: #f2fffc !important; }
+html body #ticketPop .tk-close { background: rgba(10,30,36,.8) !important; }
+/* 王国カード一覧（白いカード → ホロ。レア度は枠の色で区別） */
+html body .tt-modal .tm-box .clr { background: rgba(6,36,46,.85) !important; color: #e6fff9 !important; border: 1px solid rgba(77,255,210,.45) !important; box-shadow: none !important; }
+html body .tt-modal .tm-box .clr.r-R { border-color: rgba(120,200,255,.8) !important; background: rgba(10,40,64,.85) !important; }
+html body .tt-modal .tm-box .clr.r-SR { border-color: rgba(220,150,255,.85) !important; background: rgba(40,20,64,.85) !important; }
+html body .tt-modal .tm-box .clr.r-SSR, html body .tt-modal .tm-box .clr.r-UR { border-color: #ffd86a !important; background: rgba(60,44,10,.85) !important; }
+html body .tt-modal .tm-box .clr * { color: inherit; -webkit-text-fill-color: currentColor; }
+html body .tt-modal .tm-box .clr b { color: #f2fffc !important; }
+html body .tt-modal .tm-box .clr small, html body .tt-modal .tm-box .clr i { color: #9fd8cc !important; }
+html body .tt-modal .tm-box .clr [style*="color"], html body .tt-modal .tm-box .clr em, html body .tt-modal .tm-box .clr strong { color: #ffd86a !important; -webkit-text-fill-color: #ffd86a !important; }
+/* 栄光の間に登録・確認窓 */
+html body #overlay .pw-confirm .pw-cbox { background: rgba(4,24,32,.95) !important; border: 1px solid #9ffff0 !important; border-image: none !important; border-radius: 12px !important; color: #e6fff9 !important; box-shadow: 0 0 24px rgba(77,255,210,.4) !important; }
+html body #overlay .pw-confirm .pw-cbox h3 { color: #f2fffc !important; text-shadow: 0 0 8px rgba(77,255,210,.4), 0 1px 2px #000 !important; }
+html body #overlay .pw-confirm .pw-cbox p, html body #overlay .pw-confirm .gl-lbl { color: #c8eee6 !important; }
+html body #overlay .pw-confirm input, html body #overlay .pw-confirm select { background: rgba(0,0,0,.5) !important; color: #f2fffc !important; border: 1px solid rgba(77,255,210,.6) !important; border-radius: 6px !important; }
+html body #overlay .pw-confirm button { background: rgba(8,44,56,.85) !important; color: #e6fff9 !important; border: 1px solid rgba(77,255,210,.5) !important; border-radius: 8px !important; }
+html body #overlay .pw-confirm button.yes { background: rgba(30,150,130,.9) !important; color: #fff !important; border: 2px solid #9ffff0 !important; }
+/* お知らせ（タイトルの一言）・魔王設置の案内・ストーリーの案内札 */
+html body #title .tt-toast { background: rgba(4,24,32,.94) !important; color: #f2fffc !important; border: 1px solid #9ffff0 !important; border-radius: 10px !important; box-shadow: 0 0 18px rgba(77,255,210,.45) !important; }
+html body #placeBanner { background: rgba(4,24,32,.9) !important; color: #f2fffc !important; border: 1px solid #9ffff0 !important; border-radius: 10px !important; box-shadow: 0 0 18px rgba(77,255,210,.45) !important; text-shadow: 0 1px 2px #000 !important; }
+html body #title .tm-box.story .st-pick { background: rgba(30,150,130,.3) !important; color: #f2fffc !important; border: 1px dashed #9ffff0 !important; }
+html body .st-thr > small { color: #c8eee6 !important; } html body .st-thr > small b { color: #9ffff0 !important; }
+html body .thr { background: rgba(0,0,0,.4) !important; border-color: rgba(77,255,210,.35) !important; color: #e6fff9 !important; } html body .thr b { color: #f2fffc !important; }
+/* エンディング・リザルトの文字を読みやすく */
+html body #overlay .lg { color: #ffd86a !important; }
+
+/* ===== 公開版：ログイン画面とログイン中の札もホロに ===== */
+html body #acctGate { background: radial-gradient(ellipse at 50% 40%, rgba(77,255,210,.14), transparent 60%), linear-gradient(180deg, #021015, #01070a) !important; }
+html body #acctGate .ag-win { border: 1px solid #9ffff0 !important; border-image: none !important; border-radius: 14px !important; background: rgba(4,24,32,.92) !important; color: #e6fff9 !important;
+  box-shadow: 0 0 30px rgba(77,255,210,.35), inset 0 0 20px rgba(77,255,210,.08) !important; animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards; }
+html body #acctGate h1 { color: #f2fffc !important; text-shadow: 0 0 10px rgba(77,255,210,.6), 0 1px 2px #000 !important; }
+html body #acctGate .ag-sub, html body #acctGate label, html body #acctGate .ag-note { color: #c8eee6 !important; }
+html body #acctGate .ag-tabs button { background: rgba(8,44,56,.8) !important; color: #e6fff9 !important; border: 1px solid rgba(77,255,210,.5) !important; border-radius: 8px !important; box-shadow: none !important; }
+html body #acctGate .ag-tabs button.on { background: rgba(30,150,130,.9) !important; color: #fff !important; border: 2px solid #9ffff0 !important; }
+html body #acctGate input { background: rgba(0,0,0,.5) !important; color: #f2fffc !important; border: 1px solid rgba(77,255,210,.6) !important; border-radius: 8px !important; }
+html body #acctGate input:focus { border-color: #9ffff0 !important; box-shadow: 0 0 0 2px rgba(77,255,210,.35) !important; }
+html body #acctGate .ag-msg { color: #ff8a9a !important; }
+html body #acctGate .ag-go { background: rgba(30,150,130,.92) !important; color: #fff !important; border: 2px solid #9ffff0 !important; border-radius: 10px !important; box-shadow: 0 0 14px rgba(77,255,210,.45) !important; }
+html body #acctBadge { background: rgba(4,24,32,.88) !important; border: 1px solid rgba(77,255,210,.6) !important; border-radius: 10px !important; color: #e6fff9 !important; }
+html body #acctBadge button { background: rgba(150,40,70,.6) !important; border: 1px solid #ff9ab0 !important; border-radius: 6px !important; color: #fff !important; }
+/* 同じ窓の作り直し時は開く演出を止める（チカチカ防止） */
+html body .tt-modal.show.hgStill .tm-box { animation: hgScan 4.5s linear infinite !important; }

@@ -754,7 +754,7 @@ function dig(x, y, quiet) {
     } else if (!quiet) msg('そこは掘れません（通路に隣接する土のみ掘れます）。');
     return false;
   }
-  if (Math.random() < G.mods.digCost * (G.wmod && G.wmod.digHalf ? 0.5 : 1) && !(pickSkin === 'gold' && Math.random() < 0.2)) G.power--;   // 黄金のツルハシ：20%で消費ゼロ   // 黄金のツルハシ等：消費が確率的に減る
+  if (Math.random() < G.mods.digCost * (G.wmod && G.wmod.digHalf ? 0.5 : 1) * (pickSkin === 'glory' ? 0.5 : 1) && !(pickSkin === 'gold' && Math.random() < 0.2)) G.power--;   // 黄金のツルハシ：20%で消費ゼロ   // 黄金のツルハシ等：消費が確率的に減る
   G.digCount = (G.digCount || 0) + 1;
   if (G.mods.digRefund && G.digCount % 10 === 0) { G.power += 2; G.comboPop = { text: '掘り出し物！ 掘パワー+2', x, y, t: 1 }; }
   if (G.mods.digHeal) for (const m of G.monsters) if (!m.dead && Math.abs(m.x - x) + Math.abs(m.y - y) <= 4) { m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.05); m.hunger = Math.min(100, m.hunger + 5); }
@@ -2904,7 +2904,8 @@ function stageClear() {
 function afterClear() {
   if (G.mode === 'story') {
     if (G.stageIdx >= STAGES.length - 1) { markChapterClear(CHAPTERS.length - 1); markStageClear(G.stageIdx); G.phase = 'ending'; saveJSON(STORE_SAVE, null); if (EDITIONS[EDITION].e5) saveJSON(STORE_E5_TITLE, true); showOverlay(); }   // 第五編制覇：称号「生態系の創造主」
-    else { G.phase = 'upgrade'; G.lastEvo = null; showOverlay(); }
+    if (chapterOf(G.stageIdx + 1) !== chapterOf(G.stageIdx) || G.stageIdx >= STAGES.length - 1) { const D = shopData(); D.gp = (D.gp | 0) + GLORY_PT_CHAPTER; shopSave(); msg(`🏆 章クリア！ 栄光ポイント+${GLORY_PT_CHAPTER}（所持 ${D.gp}）。ショップで栄光限定ツルハシと交換できます`); }
+    if (G.stageIdx < STAGES.length - 1) { G.phase = 'upgrade'; G.lastEvo = null; showOverlay(); }
   } else {
     G.cardChoices = drawCards(3);
     G.phase = 'cards'; showOverlay();
@@ -4288,7 +4289,10 @@ function tryTreasureDig(h, p) {
 const STORE_LIFE = 'dungeonEcoLife_v1', STORE_PICK = 'dungeonEcoPick_v1';
 const lifeStats = (() => { const v = loadJSON(STORE_LIFE, {}); return v && typeof v === 'object' && !Array.isArray(v) ? { kills: +v.kills || 0 } : { kills: 0 }; })();
 function lifeKill() { lifeStats.kills++; if (lifeStats.kills % 5 === 0) saveJSON(STORE_LIFE, lifeStats); }
-const skinUnlocked = s => (!s.need.shop && (lifeStats.kills >= (s.need.kills || 0)) && (dex.size >= (s.need.dex || 0))) || (typeof shopData === 'function' && (!!shopData().owned['pick_' + s.id] || shopOp()));   // ショップで買ったツルハシも使える
+// ショップで買ったツルハシか（起動直後はショップの準備前なので、保存データを直接読む）
+function skinBought(id) { try { if (typeof SHOP_D !== 'undefined' && SHOP_D) return !!SHOP_D.owned['pick_' + id]; } catch (e) {}
+  try { const d = loadJSON('dungeonEcoShop_v1', null); return !!(d && d.owned && d.owned['pick_' + id]); } catch (e) { return false; } }
+const skinUnlocked = s => (!s.need.shop && (lifeStats.kills >= (s.need.kills || 0)) && (dex.size >= (s.need.dex || 0))) || skinBought(s.id);   // ショップで買ったツルハシも使える
 let pickSkin = (() => { const v = loadJSON(STORE_PICK, 'wood'); const s = PICK_SKINS.find(o => o.id === v); return s && skinUnlocked(s) ? v : 'wood'; })();
 function setPickSkin(id) { const s = PICK_SKINS.find(o => o.id === id); if (!s || !skinUnlocked(s)) return false; pickSkin = id; saveJSON(STORE_PICK, id); return true; }
 // 掘った瞬間のスキン効果（音・エフェクト・小さなボーナス）
@@ -9557,13 +9561,16 @@ const SHOP = {
 };
 // 価格調整：掘りパワー以外の品は5倍
 for (const it of SHOP.items) if (it.cat !== '掘りパワー') it.price *= 5;
+// 栄光ポイント（章クリアで+3）で交換する限定ツルハシ
+const GLORY_PT_CHAPTER = 3;
+{ const P = PICK_SKINS.find(o => o.id === 'glory'); SHOP.items.push({ id: 'pick_glory', cat: '栄光限定ツルハシ（🏆栄光ポイントで交換）', name: P.name, icon: P.icon, price: 3, glory: true, once: true, desc: P.desc + '（交換したらオプション→ツルハシで装備）' }); }
 let SHOP_D = null;
 // 運営者モード（動作確認用）：ショップの品をすべて持っている扱い・チケットは減らない
 const SHOP_OP_STORE = 'dungeonEcoShopOp_v1';
 const shopOp = () => false;   // 公開版：運営者モードは使えない
 function setShopOp(on) { return; saveJSON(SHOP_OP_STORE, !!on); if (G && (G.phase === 'play' || G.phase === 'prep')) G.lureLv = on || shopData().owned.lure ? 1 : G.lureLv; }
 const tkCount = id => shopOp() ? 99 : (shopData().inv[id] | 0);
-function shopData() { if (!SHOP_D) { const d = loadJSON(SHOP_STORE, null); SHOP_D = { coins: 0, inv: {}, owned: {}, ...(d || {}) }; } return SHOP_D; }
+function shopData() { if (!SHOP_D) { const d = loadJSON(SHOP_STORE, null); SHOP_D = { coins: 0, gp: 0, inv: {}, owned: {}, ...(d || {}) }; } return SHOP_D; }
 const shopSave = () => saveJSON(SHOP_STORE, shopData());
 const shopItem = id => SHOP.items.find(o => o.id === id);
 function shopEarn(n, why, x, y) {
@@ -9583,8 +9590,9 @@ function shopKillTick() {
 function shopBuy(id) {
   const it = shopItem(id), D = shopData(); if (!it) return;
   if (it.once && D.owned[id]) { ttToast('もう持っています'); return; }
-  if (D.coins < it.price) { Sound.play('puzzled'); ttToast(`コインが足りません（あと${it.price - D.coins}枚）`); return; }
-  D.coins -= it.price;
+  if (it.glory) { if ((D.gp | 0) < it.price) { Sound.play('puzzled'); ttToast(`栄光ポイントが足りません（あと${it.price - (D.gp | 0)}）`); return; } D.gp -= it.price; }
+  else { if (D.coins < it.price) { Sound.play('puzzled'); ttToast(`コインが足りません（あと${it.price - D.coins}枚）`); return; }
+  D.coins -= it.price; }
   if (it.once) D.owned[id] = true; else D.inv[id] = (D.inv[id] | 0) + 1;
   shopSave(); Sound.play('coin'); ttToast(`${it.name}を買った！${it.once ? '' : '（持ち物に入りました。ステージの準備中に使えます）'}`);
   ttModal('shop'); if (typeof ttBuildKeepView === 'function') ttBuildKeepView();
@@ -9593,9 +9601,9 @@ function shopHTML() {
   const D = shopData(), cats = [...new Set(SHOP.items.map(o => o.cat))];
   return `<h3 data-t="ショップ">ショップ</h3>
     ${shopOp() ? '<p class="opt-desc" style="color:#c00;font-weight:bold">🛠 運営者モードON：ショップの品はすべて使える状態です（買わなくてもツルハシは装備でき、チケットは準備中に無制限で使えます）</p>' : ''}
-    <p class="opt-desc">🪙 戦利品コイン <b style="font-size:1.3em;color:#c08000">${D.coins.toLocaleString()}</b> 枚　<small>（勇者を倒すと1枚・ボス10枚、勇者が装備を落とすと6〜12枚。買ったチケットはステージの準備中に「🎫チケット」から使う）</small></p>
+    <p class="opt-desc">🏆 栄光ポイント <b style="font-size:1.3em;color:#c08000">${(D.gp | 0).toLocaleString()}</b>　<small>（ストーリーで章をクリアするたびに+${GLORY_PT_CHAPTER}。栄光限定ツルハシと交換できます）</small></p><p class="opt-desc">🪙 戦利品コイン <b style="font-size:1.3em;color:#c08000">${D.coins.toLocaleString()}</b> 枚　<small>（勇者を倒すと1枚・ボス10枚、勇者が装備を落とすと6〜12枚。買ったチケットはステージの準備中に「🎫チケット」から使う）</small></p>
     ${cats.map(c => `<h4 class="shop-cat">${c}</h4><div class="ach">${SHOP.items.filter(o => o.cat === c).map(o => { const own = o.once && D.owned[o.id], n = D.inv[o.id] | 0;
-      return `<div class="arow ${own ? 'ok' : ''}"><span class="am">${o.icon}</span><div><b>${o.name}${n ? `<small style="display:inline;margin-left:6px">（持ち物 ${n}枚）</small>` : ''}</b><small>${o.desc}</small></div>${own ? '<em>購入済み</em>' : `<button class="obtn" data-tt="buy:${o.id}" ${D.coins < o.price ? 'disabled' : ''}>🪙${o.price}</button>`}</div>`; }).join('')}</div>`).join('')}`;
+      return `<div class="arow ${own ? 'ok' : ''}"><span class="am">${o.icon}</span><div><b>${o.name}${n ? `<small style="display:inline;margin-left:6px">（持ち物 ${n}枚）</small>` : ''}</b><small>${o.desc}</small></div>${own ? '<em>購入済み</em>' : `<button class="obtn" data-tt="buy:${o.id}" ${(o.glory ? (D.gp | 0) : D.coins) < o.price ? 'disabled' : ''}>${o.glory ? '🏆' : '🪙'}${o.price}</button>`}</div>`; }).join('')}</div>`).join('')}`;
 }
 // ----- 準備中にチケットを使う -----
 function ticketButton() {
@@ -11900,7 +11908,7 @@ function ttModal(kind) {
   } else if (kind === 'pick') {
     body = `<h3 data-t="ツルハシ変更">ツルハシ変更</h3><p class="opt-desc">累計撃退数 <b>${lifeStats.kills}</b> 人／図鑑 <b>${dex.size}</b> 種で新しいツルハシが解放されます。</p><div class="ach">${PICK_SKINS.map(k => {
       const ok = skinUnlocked(k), on = k.id === pickSkin;
-      const need = k.need.shop ? 'ショップで購入' : k.id === 'wood' ? '最初から' : ([k.need.kills ? `撃退${k.need.kills}人` : '', k.need.dex ? `図鑑${k.need.dex}種` : ''].filter(Boolean).join('・')) + '（またはショップで購入）';
+      const need = k.need.glory ? 'ショップで栄光ポイントと交換' : k.need.shop ? 'ショップで購入' : k.id === 'wood' ? '最初から' : ([k.need.kills ? `撃退${k.need.kills}人` : '', k.need.dex ? `図鑑${k.need.dex}種` : ''].filter(Boolean).join('・')) + '（またはショップで購入）';
       return `<div class="arow ${on ? 'ok' : ''}"><span class="am">${ok ? k.icon : '🔒'}</span><div><b>${k.name}</b><small>${k.desc}</small><small>解放条件：${need}</small></div>${ok ? `<button class="obtn" data-skin="${k.id}" ${on ? 'disabled' : ''}>${on ? '装備中' : '装備する'}</button>` : '<em>未解放</em>'}</div>`;
     }).join('')}</div>`;
   } else if (kind === 'ach') {

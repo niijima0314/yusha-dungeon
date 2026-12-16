@@ -34,7 +34,7 @@
   function start(acc) {
     me = acc; set(CUR, acc.id); window.YD_ADMIN = !!acc.admin;
     document.getElementById('acctGate')?.remove();
-    const order = ['data.js', 'audio.js', 'render.js', 'game.js'];
+    const order = ['data.js', 'audio.js', 'render.js', 'game.js', 'holo.js'];
     const next = () => { const f = order.shift(); if (!f) { addBadge(); return; } const s = document.createElement('script'); s.src = f; s.onload = next; document.body.appendChild(s); };
     next();
   }
