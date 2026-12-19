@@ -2213,3 +2213,16 @@ body #menuPanel { max-height: calc(100vh - var(--top-h, 60px) - var(--dock-h, 90
 #acctBadge { position: fixed; left: 10px; bottom: 10px; z-index: 2147483000; display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; color: #e9dcbc;
   background: rgba(20,15,12,.85); border: 2px solid #8a6a32; }
 #acctBadge button { padding: 4px 8px; font-size: 12px; font-weight: bold; color: #f2ecd8; border: 2px solid #0c0a08; cursor: pointer; background: linear-gradient(180deg, #ad5a3e, #7a3420 50%, #4a1c10); }
+
+/* 横向きスマホなど背の低い画面で、ストーリーの章一覧の高さが0になり選べない不具合の修正 */
+.tt-modal .tm-box.story .st-list { min-height: min(260px, 70vh); }
+
+/* イベント・裏イベント・栄光の間の結果画面のボタンを、ほかの画面と同じダークファンタジーの見た目にそろえる */
+#overlay .evres .menu button, #overlay .gl-result .menu button {
+  background: linear-gradient(#3e2e1c, #1f160d); color: #f3e2b8; border: 2px solid #b08a3a; border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 230, 170, .25), 0 2px 6px rgba(0, 0, 0, .5); text-shadow: 0 1px 2px #000; font-weight: 700;
+}
+#overlay .evres .menu button:first-child, #overlay .gl-result .menu button:first-child {
+  background: linear-gradient(#e0a020, #a06010); color: #fff; border-color: #ffe080;
+}
+#overlay .evres .menu button:hover, #overlay .gl-result .menu button:hover { filter: brightness(1.12); }
