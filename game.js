@@ -12313,3 +12313,6 @@ function threatHTML(e, ci) {
   const chips = Object.keys(t).map(g => `<span class="thr ${t[g] ? '' : 'no'}" title="${EVO[g].name}">${(id => iconHTML('chr:' + id, 18))(EVO[g].tree[Math.max(0, (t[g] || EVO[g].tree.length) - 1)])}<b>${THREAT_NAME[g] || EVO[g].name.replace('系', '')}</b>${t[g] ? `Lv${t[g]}〜` : '✕'}</span>`).join('');
   return `<div class="st-thr"><small>🛡 管理者用｜この章の勇者パーティに<b>1体で勝てる</b>魔物の目安</small>${chips}</div>`;
 }
+
+// 公開版：管理者以外で「全キャラ図鑑完成」がONのまま残っていたら、ONにする前の図鑑に1回だけ戻す（ほかのデータには触れない）
+try { if (!ydIsAdmin() && dexFullOn()) { dexRestore(); console.info('全キャラ図鑑完成をOFFにして、元の図鑑に戻しました'); } } catch (e) { console.warn('図鑑を元に戻せませんでした', e); }
