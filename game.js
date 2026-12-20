@@ -424,8 +424,10 @@ function startChapter(ci, si) {
 //  編ごとに「クリアした章の数」「クリアしたステージ数」を保存（第一編は従来のキーのまま＝これまでの進行を引き継ぐ）
 const STORE_CHAPTER = 'dungeonEcoChapterClear_v1', STORE_DEBUG_ALL = 'dungeonEcoDebugAll_v1';
 const edKey = (base, e) => e ? base.replace('_v1', `_e${e + 1}_v1`) : base;
-const debugAll = () => loadJSON(STORE_DEBUG_ALL, false) === true;
-function setDebugAll(on) { saveJSON(STORE_DEBUG_ALL, !!on); }
+// 公開版：調整用の機能（全編解放・図鑑完成・全キャラ使用・Lv調整）は管理者アカウントだけが使える
+const ydIsAdmin = () => typeof window !== 'undefined' && window.YD_ADMIN === true;
+const debugAll = () => ydIsAdmin() && loadJSON(STORE_DEBUG_ALL, false) === true;
+function setDebugAll(on) { if (!ydIsAdmin()) return; saveJSON(STORE_DEBUG_ALL, !!on); }
 const chaptersCleared = (e = EDITION) => { const v = loadJSON(edKey(STORE_CHAPTER, e), 0); return Math.max(0, Math.min(ED_DATA[e].chapters.length, v | 0)); };
 const stagesCleared = (e = EDITION) => { const v = loadJSON(edKey('dungeonEcoStageClear_v1', e), 0); return Math.max(0, v | 0); };
 const editionUnlocked = e => e <= 0 || debugAll() || chaptersCleared(e - 1) >= ED_DATA[e - 1].chapters.length;
@@ -8233,8 +8235,8 @@ const heroXp = id => (heroLvData[id] && heroLvData[id].xp) || 0;
 const heroLvMulOf = lv => 1 + (HLV_TOP_MUL - 1) * Math.pow((Math.max(1, Math.min(HLV_MAX, lv)) - 1) / (HLV_MAX - 1), HLV_CURVE);
 const heroLvMul = id => heroLvMulOf(heroLv(id));
 const heroXpNeed = lv => lv >= HLV_MAX ? Infinity : Math.round(20 * Math.pow(lv, 1.45));
-const heroAllOpen = () => loadJSON(HLV_ALL, false) === true;
-const heroLvEdit = () => loadJSON(HLV_EDIT, false) === true;
+const heroAllOpen = () => ydIsAdmin() && loadJSON(HLV_ALL, false) === true;
+const heroLvEdit = () => ydIsAdmin() && loadJSON(HLV_EDIT, false) === true;
 function heroLvSave() { saveJSON(HLV_STORE, heroLvData); }
 function heroSetLv(id, lv) { heroLvData[id] = { lv: Math.max(1, Math.min(HLV_MAX, Math.round(lv))), xp: 0 }; heroLvSave(); }
 // 経験値を加えてレベルアップ（上がった分を返す）
@@ -8293,6 +8295,7 @@ function heroLvOptionHTML() {
     <p class="opt-desc">調整用：勇者キャラのレベル（Lv.1〜${HLV_MAX}、Lv.${HLV_MAX}でHP・攻撃力×${HLV_TOP_MUL}）。一括設定は全キャラ（未入手も含む）に適用されます。</p>`;
 }
 function heroLvOptClick(a) {
+  if (['dexfull', 'dbghero', 'dbglv', 'lvall', 'lvreset'].includes(a) && !ydIsAdmin()) return true;   // 公開版：管理者以外は何もしない
   if (a === 'dexfull') { if (dexFullOn()) { dexRestore(); ttToast('図鑑をONにする前の状態に戻しました'); } else { dexFill(); ttToast(`図鑑をすべて登録しました（${dex.size}件）`); } Sound.play(dexFullOn() ? 'sss' : 'rewind'); ttModal('option'); if (typeof ttBuildKeepView === 'function') ttBuildKeepView(); return true; }
   if (a === 'dbghero') { saveJSON(HLV_ALL, !heroAllOpen()); Sound.play('card'); ttToast(heroAllOpen() ? '全キャラをデッキに入れられるようにしました（調整用）' : '全キャラ使用をOFFにしました'); ttModal('option'); return true; }
   if (a === 'dbglv') { saveJSON(HLV_EDIT, !heroLvEdit()); Sound.play('card'); ttToast(heroLvEdit() ? 'デッキ画面で各キャラのLvを変えられます' : 'Lv調整をOFFにしました'); ttModal('option'); return true; }
@@ -11890,9 +11893,9 @@ function ttModal(kind) {
       <div class="opt-row"><span>ツルハシ</span><div><b>${(PICK_SKINS.find(o => o.id === pickSkin) || PICK_SKINS[0]).name}</b><button class="obtn" data-tt="pick">変更する</button></div></div>
       <div class="opt-row"><span>シード指定</span><div><input id="ttSeedIn" inputmode="numeric" maxlength="6" value="${MAP_SEED}"><button class="obtn" data-tt="seedset">決定</button><button class="obtn" data-tt="seedrnd">ランダム</button></div></div>
       <p class="opt-desc">同じシード値なら、同じ地形・水源配置のダンジョンになります（6桁の数字）。</p>
-      <div class="opt-row"><span>全編解放</span><div><button class="obtn tgl ${debugAll() ? 'on' : ''}" data-tt="dbgall">${debugAll() ? 'ON：全編・全章・全ステージ解放中' : 'OFF'}</button></div></div>
+      ${ydIsAdmin() ? `<div class="opt-row"><span>全編解放</span><div><button class="obtn tgl ${debugAll() ? 'on' : ''}" data-tt="dbgall">${debugAll() ? 'ON：全編・全章・全ステージ解放中' : 'OFF'}</button></div></div>
       <p class="opt-desc">デバッグ用：ONにすると第一編〜第三編のすべての章・ステージを選べます（クリア記録は消えません）。</p>
-      ${typeof heroLvOptionHTML === 'function' ? heroLvOptionHTML() : ''}`;
+      ${typeof heroLvOptionHTML === 'function' ? heroLvOptionHTML() : ''}` : ''}`;
   } else if (kind === 'story') {
     body = ttStoryHTML();
   } else if (kind === 'uradeck') {
@@ -11953,6 +11956,7 @@ if (titleEl && titleEl.addEventListener) titleEl.addEventListener('click', e => 
   else if (a === 'option') { Sound.play('pikon'); ttModal('option'); }
   else if (a === 'dioOn' || a === 'dioOff') { setDiorama(a === 'dioOn'); Sound.play('card'); ttToast(DIO.on ? 'ダンジョンの質感：ジオラマ' : 'ダンジョンの質感：クラシック'); ttModal('option'); }
   else if (typeof heroLvOptClick === 'function' && heroLvOptClick(a)) { /* キャラLv調整 */ }
+  else if (a === 'dbgall' && !ydIsAdmin()) { /* 公開版：管理者だけ */ }
   else if (a === 'dbgall') { setDebugAll(!debugAll()); Sound.play('card'); ttToast(debugAll() ? '全編・全ステージを解放しました（デバッグ）' : '全編解放をOFFにしました'); ttModal('option'); ttRenderModes(); }
   else if (a === 'back') { Sound.play('whiff'); ttSetView('top'); }
   else if (a === 'prev') ttGo(TT.idx - 1);
