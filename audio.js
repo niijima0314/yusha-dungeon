@@ -216,6 +216,7 @@ const Sound = (() => {
     const bpm = scene === 'title' ? 96 : scene === 'pinch' ? Math.max(170, tempoFn() * 1.35) : tempoFn();
     const stepDur = 60 / bpm / 2;
     while (nextTime < ac.currentTime + 0.15) {
+      if (muted || !(vol.bgm > 0.001)) { nextTime += stepDur; step++; continue; }   // 発熱対策：消音中・BGM音量0の間は音を作らず拍だけ進める
       const i = step % 64;
       if (tense && eco) { if (i % 4 === 0) tone('triangle', midi(i % 8 === 0 ? 33 : 34), 0, stepDur * 1.8, 0.22, nextTime, bgmGain); nextTime += stepDur; step++; continue; }
       if (tense) {   // 魔王設置ターン：低い鼓動と時計の刻み（緊張感のある待機音）

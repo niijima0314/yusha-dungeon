@@ -10777,7 +10777,10 @@ function fitLayout() {
   const tb = $('topbar').getBoundingClientRect(), dk = $('controls').getBoundingClientRect(), sd = $('side').getBoundingClientRect();
   const ut = $('uraTop'), utB = ut && document.body.classList.contains('ura') && ut.getBoundingClientRect ? ut.getBoundingClientRect().bottom : 0;
   document.documentElement.style.setProperty('--tb-h', Math.round(tb.bottom) + 'px');
-  const topH = Math.round(Math.max(tb.bottom, utB || 0)), dockH = Math.round(H0 - dk.top);
+  // ホロの「画面を広く」：上の情報バー（hgInfo）の下から進み具合バー・応援ゲージを並べる（隠れている間は最後の高さを使う）
+  const hi = $('hgInfo'); let hiB = 0;
+  if (hi && document.body.classList.contains('hgWide')) { const r = hi.getBoundingClientRect(); if (r.height > 0) hi._b = r.bottom; hiB = hi._b || 0; }
+  const topH = Math.round(Math.max(tb.bottom, utB || 0, hiB)), dockH = Math.round(H0 - dk.top);
   document.documentElement.style.setProperty('--top-h', topH + 'px');
   document.documentElement.style.setProperty('--dock-h', dockH + 'px');
   const hd = $('hud2').getBoundingClientRect(); document.documentElement.style.setProperty('--hud2-h', Math.round(hd.height) + 'px');
@@ -10827,13 +10830,30 @@ document.documentElement.style.setProperty('--ui-scale', uiScale);
 // 全画面の窓（リザルト・図鑑・カード）・調査ウィンドウ・ブロック情報はページ直下へ（HUDより前面に出せるように）
 if (document.body && document.body.appendChild && document.querySelector) for (const id of ['overlay', 'inspect', 'blockTip']) { const el = $(id); if (el && el.parentNode !== document.body) document.body.appendChild(el); }
 // HUDの大きさが変わったら（文字の変化・折りたたみ・UIサイズ）レイアウトを測り直す
-if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(() => fitLayout()); for (const id of ['topbar', 'controls', 'side', 'hud2', 'uraTop']) if ($(id)) ro.observe($(id)); }
+// 発熱対策：文字の幅が変わるだけ（残り時間・所持金など）では測り直さない。高さ（勇者パネルは幅も）が変わった時だけ
+if (typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver(es => {
+    let need = false;
+    for (const e of es) { const t = e.target, r = e.contentRect, w = t.id === 'side' ? Math.round(r.width) : 0, h = Math.round(r.height);
+      if (t._roH !== h || t._roW !== w) { t._roH = h; t._roW = w; need = true; } }
+    if (need) fitLayout();
+  });
+  for (const id of ['topbar', 'controls', 'side', 'hud2', 'uraTop']) if ($(id)) ro.observe($(id));
+}
 window.addEventListener('resize', () => { fitLayout(); if (pip.on) pipPlace(); });
 window.addEventListener('orientationchange', () => setTimeout(fitLayout, 200));
 // ----- 全画面：標準API（requestFullscreen / webkitRequestFullscreen）→ 使えない・拒否されたら「疑似全画面（CSS）」へ自動で切り替え -----
 const fsReal = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const fsPseudo = () => document.body.classList.contains('pseudoFs');
-function fsLabel() { const b = $('fsBtn'); if (b) b.textContent = fsReal() || fsPseudo() ? '⛶解除' : '⛶全画面'; }
+let fsWas = null;
+function fsLabel() {
+  const on = fsReal() || fsPseudo(); if (on === fsWas) return; fsWas = on;   // 変わった時だけ書き換える
+  const b = $('fsBtn'); if (b) b.textContent = on ? '⛶解除' : '⛶全画面';
+  const f = $('fsFab'); if (f) { f.textContent = on ? '✕' : '⛶'; const t = on ? '全画面を閉じる' : '全画面にする'; f.title = t; f.setAttribute('aria-label', t); f.classList.toggle('on', on); }
+  document.body.classList.toggle('fsOn', on);
+}
+// ホーム画面から開いたとき（PWA）はもう画面いっぱいなので、右上の全画面ボタンは出さない
+try { if ((window.matchMedia && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) || navigator.standalone) document.body.classList.add('pwaApp'); } catch (e) {}
 function setPseudoFs(on) {
   document.documentElement.classList.toggle('pseudoFs', on); document.body.classList.toggle('pseudoFs', on);
   if (on) { try { window.scrollTo(0, 1); } catch (e) {} }   // iOSのアドレスバーをできるだけ畳む
@@ -10841,7 +10861,7 @@ function setPseudoFs(on) {
 }
 document.addEventListener('fullscreenchange', () => { fitLayout(); fsLabel(); });
 document.addEventListener('webkitfullscreenchange', () => { fitLayout(); fsLabel(); });
-$('fsBtn').addEventListener('click', () => {
+function fsToggle() {
   const d = document, el = d.documentElement;
   if (fsPseudo()) { setPseudoFs(false); msg('全画面を解除しました。'); return; }
   if (fsReal()) { const ex = d.exitFullscreen || d.webkitExitFullscreen; if (ex) { const r = ex.call(d); if (r && r.catch) r.catch(() => {}); } return; }
@@ -10853,7 +10873,12 @@ $('fsBtn').addEventListener('click', () => {
     if (r && r.then) r.then(() => { if (!fsReal()) fallback(); }, fallback);
     else setTimeout(fallback, 300);                      // 古い webkit は Promise を返さない：結果を見て判断
   } catch (e) { fallback(); }
-});
+}
+$('fsBtn').addEventListener('click', fsToggle);
+if ($('fsFab')) $('fsFab').addEventListener('click', e => { e.stopPropagation(); fsToggle(); try { Sound.play('card'); } catch (er) {} });
+// 疑似全画面はブラウザのEscで閉じないので、Escで閉じられるようにする（窓が開いている時は窓を先に閉じる）
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && fsPseudo() && !document.querySelector('#title .tt-modal.show') && !document.body.classList.contains('ovOn')) setPseudoFs(false); });
+fsLabel();
 // ≡ メニュー：速度以外のボタン（勇者へ・魔王へ・図鑑・演出・コメント・音・CRT・全画面・UIサイズ）をドロップダウンに格納
 (() => {
   if (!document.querySelector || !document.body.insertBefore) return;
@@ -10870,7 +10895,7 @@ $('fsBtn').addEventListener('click', () => {
   mp.addEventListener('click', e => e.stopPropagation());
 })();
 const setMenu = on => { document.body.classList.toggle('menuOpen', on); $('menuBtn').classList.toggle('on', on); };
-const setSide = on => { document.body.classList.toggle('sideOpen', on); $('sideBtn').classList.toggle('on', on); fitLayout(); };
+const setSide = on => { document.body.classList.toggle('sideOpen', on); $('sideBtn').classList.toggle('on', on); fitLayout(); if (on && typeof renderHeroPanel === 'function') { heroPanelT = 0; renderHeroPanel(); } };   // 開いた瞬間に勇者一覧を最新に
 $('menuBtn').addEventListener('click', e => { e.stopPropagation(); setMenu(!document.body.classList.contains('menuOpen')); });
 $('sideBtn').addEventListener('click', e => { e.stopPropagation(); setSide(!document.body.classList.contains('sideOpen')); Sound.play('card'); });
 document.addEventListener('pointerdown', e => { if (document.body.classList.contains('menuOpen') && !(e.target.closest && e.target.closest('#menuPanel, #menuBtn'))) setMenu(false); });
@@ -10901,6 +10926,8 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  // 発熱対策：タイトル画面の表示中は、裏のゲームの計算・表示更新を休む（タイトルは ttLoop が描く）
+  if (typeof TT !== 'undefined' && TT.on && G && G.phase === 'title') { if (!ECO.hidden) ECO.raf = requestAnimationFrame(loop); return; }
   animClock += dt;
   // カメラ（キー・画面端）
   let vx = 0, vy = 0;
@@ -10952,7 +10979,9 @@ function loop(now) {
   // 省エネモード：ゲームの計算は毎フレーム正確に進め、画面の描画だけ30fps（約33ms間隔）に間引く
   ECO.drawDt += dt;
   const lowFps = ECO.on || (G && G.phase !== 'play' && G.phase !== 'prep');   // ステージの合間（クリア・カード・強化・結果など）は電池節約で30fps
-  if (!TT.on && !dexOpen && (!lowFps || now - ECO.lastDraw >= ECO_FRAME - 2)) { draw(ECO.drawDt); drawMini(); ECO.lastDraw = now; ECO.drawDt = 0; ECO.draws = (ECO.draws || 0) + 1; }   // タイトル画面の表示中は裏のダンジョンを描かない（軽量化）
+  const ovCover = document.body.classList.contains('ovOn');                      // 発熱対策：全画面の窓（93%不透明）の後ろはほぼ見えないので、1秒6回だけ描く
+  const frameGap = ovCover ? 166 : ECO_FRAME - 2;
+  if (!TT.on && !dexOpen && ((!lowFps && !ovCover) || now - ECO.lastDraw >= frameGap)) { draw(ECO.drawDt); drawMini(); ECO.lastDraw = now; ECO.drawDt = 0; ECO.draws = (ECO.draws || 0) + 1; }   // タイトル画面の表示中は裏のダンジョンを描かない（軽量化）
   if (!ECO.hidden) ECO.raf = requestAnimationFrame(loop);
 }
 // ----- 🔋 省エネモード（バッテリーセーバー）とバックグラウンド完全スリープ -----
@@ -11031,6 +11060,7 @@ window.__game = { get G() { return G; }, showOverlay, skipPrep, openHeroInspect,
   const get = () => { const v = +loadJSON(STORE, DEF); return v >= 80 && v <= 160 ? v : DEF; };
   const apply = v => {
     document.documentElement.style.setProperty('--bright', (v / 100).toFixed(2));
+    if (typeof BRIGHT_V !== 'undefined') BRIGHT_V = v / 100;   // 発熱対策：明るさはキャンバスに焼き込む（CSSフィルタは使わない）
     const r = $('brightR'), t = $('brightV'); if (r && +r.value !== v) r.value = v; if (t) t.textContent = v + '%';
     const b = $('brightReset'); if (b) b.disabled = v === DEF;
   };
@@ -12131,7 +12161,7 @@ function ttDm(text, color, big) {
 }
 function ttLoop(now) {
   if (!TT.on) { TT.raf = 0; return; }
-  if (ECO.on && now - (TT.lastDraw || 0) < ECO_FRAME - 2) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 省エネ：タイトルも30fps
+  if ((ECO.on || TT.modal) && now - (TT.lastDraw || 0) < ECO_FRAME - 2) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 省エネ・窓を開いている間（後ろの群衆はほぼ隠れる）は30fps   // 省エネ：タイトルも30fps
   TT.lastDraw = now;
   const dt = Math.min(0.05, (now - TT.last) / 1000 || 0.016); TT.last = now;
   ttUpdate(dt); ttfxUpdate(dt); ttDraw();

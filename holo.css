@@ -19,6 +19,7 @@
 @keyframes hgScan { 0% { background-position: 0 0, 0 -120%; } 100% { background-position: 0 0, 0 220%; } }
 @keyframes hgBlink { 0%, 100% { opacity: .9; } 50% { opacity: .45; } }
 @keyframes hgGrid { 0% { background-position: 0 0, 0 0; } 100% { background-position: 0 40px, 40px 0; } }
+@keyframes hgGridT { from { transform: rotateX(68deg) translateY(-40px); } to { transform: rotateX(68deg) translateY(0); } }
 @keyframes hgRise { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: .9; } 100% { transform: translateY(-110vh); opacity: 0; } }
 
 /* ---- 共通のホロ板 ---- */
@@ -29,7 +30,7 @@
     linear-gradient(160deg, var(--hgGlass2), var(--hgGlass)) !important;
   background-size: 100% 100%, 100% 30%, 100% 100% !important;
   background-repeat: no-repeat, no-repeat, no-repeat !important;
-  animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .55s !important;
+  animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 2.4s linear 1 .55s !important;
   border: 1px solid rgba(77,255,210,.75) !important;
   border-image: none !important;
   border-radius: 10px !important;
@@ -39,8 +40,8 @@
 }
 .tt-modal .tm-box, #overlay .card { position: relative; }
 /* 浮遊（板の外側の入れ物で動かすと中のスクロールに影響しない） */
-.tt-modal.show .tm-box { transform-style: preserve-3d; animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .55s, hgFloat 7s ease-in-out infinite .6s !important; }
-#overlay .card { animation: hgOpen .5s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .5s, hgFloat 7.5s ease-in-out infinite .6s !important; --rx: 4deg; --ry: 3deg; }
+.tt-modal.show .tm-box { transform-style: preserve-3d; animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 2.4s linear 1 .55s, hgFloat 7s ease-in-out infinite .6s !important; }
+#overlay .card { animation: hgOpen .5s cubic-bezier(.2,.9,.3,1) backwards, hgScan 2.4s linear 1 .5s, hgFloat 7.5s ease-in-out infinite .6s !important; --rx: 4deg; --ry: 3deg; }
 /* 角のブラケット（四隅のL字） */
 .tt-modal .tm-box::before, #overlay .card::before {
   content: ''; position: absolute; inset: -6px; pointer-events: none; z-index: 5;
@@ -63,7 +64,7 @@
   background-image: linear-gradient(rgba(77,255,210,.28) 1px, transparent 1px), linear-gradient(90deg, rgba(77,255,210,.28) 1px, transparent 1px);
   background-size: 40px 40px; transform: rotateX(68deg); transform-origin: 50% 100%;
   -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 90%); mask-image: linear-gradient(to top, #000 10%, transparent 90%);
-  animation: hgGrid 3s linear infinite;
+  animation: hgGridT 3s linear infinite;   /* 発熱対策：背景をずらさず、板ごと動かす（描き直し不要） */
 }
 .hg-dot { position: absolute; bottom: -10px; width: 3px; height: 3px; border-radius: 50%; background: var(--hg); box-shadow: 0 0 6px var(--hg); pointer-events: none; animation: hgRise linear infinite; }
 
@@ -126,7 +127,7 @@
 /* ---- ゲーム中のメニュー ---- */
 #menuPanel { border-radius: 10px !important; }
 #menuPanel { --rx: 3deg; --ry: -5deg; }
-body.menuOpen #menuPanel { animation: hgOpen .45s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .5s, hgFloat 8s ease-in-out infinite .5s !important; transform-origin: 70% 0; }
+body.menuOpen #menuPanel { animation: hgOpen .45s cubic-bezier(.2,.9,.3,1) backwards, hgScan 2.4s linear 1 .5s, hgFloat 8s ease-in-out infinite .5s !important; transform-origin: 70% 0; }
 html body #topbar #menuPanel #volBox { background: rgba(6,36,44,.45) !important; border: 1px solid rgba(77,255,210,.4) !important; }
 html body #topbar #menuPanel #volBox > b, html body #topbar #menuPanel #volBox label { color: var(--hgText) !important; }
 html body #topbar #menuPanel input[type=range] { accent-color: var(--hg) !important; }
@@ -204,7 +205,7 @@ html body #inspect, html body #blockTip {
   -webkit-backdrop-filter: blur(6px) saturate(1.3); backdrop-filter: blur(6px) saturate(1.3);
   color: var(--hgText) !important;
 }
-html body #inspect.show, html body #blockTip.show { animation: hgOpen .4s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .4s, hgFloat 8s ease-in-out infinite .4s !important; --rx: 2deg; --ry: -4deg; }
+html body #inspect.show, html body #blockTip.show { animation: hgOpen .4s cubic-bezier(.2,.9,.3,1) backwards, hgScan 2.4s linear 1 .4s, hgFloat 8s ease-in-out infinite .4s !important; --rx: 2deg; --ry: -4deg; }
 html body #inspect::before, html body #blockTip::before {
   content: ''; position: absolute; inset: -5px; pointer-events: none; z-index: 5;
   background:
@@ -379,9 +380,9 @@ html body .tt-modal .tm-box .mrow .new, html body .tt-modal .tm-box .mrow i, htm
 .tt-modal .tm-box { background-color: rgba(4,22,30,.92) !important; }
 .tt-modal .tm-box .obtn, .tt-modal .tm-box .arow { -webkit-transform: translateZ(0); transform: translateZ(0); }
 /* スクロールする窓（ショップ・実績・受信BOXなど）は、ずっと動かすとSafariで描き漏れが出やすいので浮遊を止める */
-.tt-modal.show .tm-box { animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 4.5s linear infinite .55s !important; transform: none !important; }
+.tt-modal.show .tm-box { animation: hgOpen .55s cubic-bezier(.2,.9,.3,1) backwards, hgScan 2.4s linear 1 .55s !important; transform: none !important; }
 /* 同じ画面の作り直し時は開く演出・浮遊を止める（チカチカ防止） */
-html body #overlay.hgStill .card { animation: hgScan 4.5s linear infinite !important; }
+html body #overlay.hgStill .card { animation: none !important; }
 html body #overlay.hgStill .pw-wrap .pw-card, html body #overlay.hgStill .pw-wrap .pw-card * { animation: none !important; }
 html body #overlay .pw-wrap .pw-card { animation: hgOpen .5s cubic-bezier(.2,.9,.3,1) backwards !important; }
 /* よく使う道具（左下に別表示） */
@@ -489,4 +490,18 @@ html body #acctGate .ag-go { background: rgba(30,150,130,.92) !important; color:
 html body #acctBadge { background: rgba(4,24,32,.88) !important; border: 1px solid rgba(77,255,210,.6) !important; border-radius: 10px !important; color: #e6fff9 !important; }
 html body #acctBadge button { background: rgba(150,40,70,.6) !important; border: 1px solid #ff9ab0 !important; border-radius: 6px !important; color: #fff !important; }
 /* 同じ窓の作り直し時は開く演出を止める（チカチカ防止） */
-html body .tt-modal.show.hgStill .tm-box { animation: hgScan 4.5s linear infinite !important; }
+html body .tt-modal.show.hgStill .tm-box { animation: none !important; }
+
+/* 発熱対策：強化カードの光の層もホロの色に */
+html body #overlay .pw-wrap .pw-card.ok::after { box-shadow: 0 0 16px rgba(77,255,210,.6), inset 0 0 12px rgba(77,255,210,.2) !important; }
+html body #overlay.hgStill .pw-wrap .pw-card.ok::after { animation: hgGlowB 1.4s ease-in-out infinite alternate !important; }
+
+/* 発熱対策：ゲーム画面・タイトルの上のホロ部品は、後ろのぼかしを使わず背景を少し濃く */
+html body .tt-card, html body #hgDock button, html body #hgInfo, html body #overlay .pw-wrap .pw-card { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html body #hgInfo { background: rgba(4,26,34,.8) !important; }
+html body #hgDock button { background-color: rgba(4,26,34,.85); }
+/* ===== 全画面ボタン（右上の丸）：上の情報バーと重ならないよう、情報バーの右端を空ける ===== */
+body.hgWide:not(.hgPeek) #hgInfo { max-width: calc(100vw - 72px - env(safe-area-inset-left) - env(safe-area-inset-right)); flex-wrap: wrap; }
+body.hgWide #fsFab { z-index: 76; top: max(8px, env(safe-area-inset-top)); border-color: rgba(77,255,210,.8); background: rgba(4,26,34,.8); box-shadow: 0 0 10px rgba(77,255,210,.35); }
+body.hgWide #fsFab.on { background: rgba(120,20,40,.88); border-color: #ffb3c4; }
+body.hgWide.hgPeek #fsFab { top: calc(var(--top-h, 40px) + 6px); }

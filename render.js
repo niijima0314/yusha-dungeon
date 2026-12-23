@@ -2094,10 +2094,30 @@ function lvAuraBack(m, im, x, y, S, P) {
     const cx = x + S / 2, cy = y + S * 0.58;
     ctx.globalAlpha = 0.18 + gl * 0.3; ctx.drawImage(glow(lc, Math.round(S * (0.55 + gl * 0.2))), cx - S * (0.55 + gl * 0.2), cy - S * (0.55 + gl * 0.2)); ctx.globalAlpha = 1;
   }
-  const flip = !m.faceR, px = S / 16;
-  if (ow >= 2) { const rim = silOf(im, lc); ctx.globalAlpha = 0.9; for (const [dx, dy] of LV_DIRS) putPose(rim, x + dx * px * ow * 0.75, y + dy * px * ow * 0.75, S, flip, P); ctx.globalAlpha = 1; }
-  const dark = silOf(im, shadeHex(lc, 0.35)), w = px * Math.min(ow, 1.6) * 0.5;
-  for (const [dx, dy] of LV_DIRS) putPose(dark, x + dx * w, y + dy * w, S, flip, P);
+  const flip = !m.faceR;
+  // 発熱対策：8方向にずらした輪郭は、1枚に作り置きして1回で描く（以前は1体あたり最大16回描いていた）
+  if (ow >= 2) { const o = ringOf(silOf(im, lc), ow * 0.75 / 16, 0.9); putPoseRing(o, x, y, S, flip, P); }
+  const o2 = ringOf(silOf(im, shadeHex(lc, 0.35)), Math.min(ow, 1.6) * 0.5 / 16, 1);
+  putPoseRing(o2, x, y, S, flip, P);
+}
+// 輪郭の作り置き：シルエットを8方向へ k×絵の幅 ずらして重ねた絵（余白つき）。重ねる濃さ a も元と同じに
+const ringCache = new Map();
+function ringOf(sil, k, a) {
+  let m = ringCache.get(sil); if (!m) { m = new Map(); ringCache.set(sil, m); }
+  const key = k.toFixed(4) + '|' + a; let c = m.get(key); if (c) return c;
+  const d = sil.width * k, pad = Math.ceil(d) + 1;
+  const cv2 = document.createElement('canvas'); cv2.width = sil.width + pad * 2; cv2.height = sil.height + pad * 2;
+  const g = cv2.getContext('2d'); g.imageSmoothingEnabled = !!sil.smooth; if (sil.smooth) g.imageSmoothingQuality = 'high'; g.globalAlpha = a; cv2.smooth = sil.smooth;
+  for (const [dx, dy] of LV_DIRS) g.drawImage(sil, pad + dx * d, pad + dy * d);
+  c = { cv: cv2, pad, w: sil.width, smooth: sil.smooth }; m.set(key, c); return c;
+}
+// putPose と同じ支点・変形で、余白つきの作り置きを描く
+function putPoseRing(o, px, py, size, flip, P) {
+  const e = o.pad * size / o.w, full = size + e * 2;
+  if (P.sx === 1 && P.sy === 1 && !P.rot) { put(o.cv, px - e, py + P.dy - e, full, flip); return; }
+  ctx.save(); ctx.translate(px + size / 2, py + size + P.dy); if (P.rot) ctx.rotate(P.rot); ctx.scale(flip ? -P.sx : P.sx, P.sy);
+  if (o.smooth) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; }
+  ctx.drawImage(o.cv, -size / 2 - e, -size - e, full, full); ctx.restore(); ctx.imageSmoothingEnabled = false;
 }
 const LV_DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 function lvAuraFront(m, x, y, S) {
@@ -2458,7 +2478,7 @@ function drawMonster(m) {
   const shk = m.shakeUntil && performance.now() < m.shakeUntil ? (((performance.now() / 30) | 0) % 2 ? 2 : -2) : 0;   // 連打の「ピキッ」
   const bk = typeof biteFrac === 'function' ? biteFrac(m) : -1;   // ドラゴンの噛みつき：頭を前へ突き出して戻す（なめらかに4回）
   const bite = bk >= 0 ? Math.sin(bk * Math.PI) : m.gulpD > 0 ? Math.sin((1 - m.gulpD / 0.45) * Math.PI) * 2 : 0;
-  const px = Math.round(m.rx + (m.faceR ? 1 : -1) * bite * BITE_SEQ.lunge) + shk, py = Math.round(m.ry - bite * 2);
+  const px = snapPx(m.rx + (m.faceR ? 1 : -1) * bite * BITE_SEQ.lunge) + shk, py = snapPx(m.ry - bite * 2);   // 画面の1ドット単位で置く（拡大中もなめらかに歩く）
   const lvl = MONSTERS[m.kind].lvl || 0;
   // 本家仕様：進化段階・異常種・キングでも描画サイズは1マス固定（違いはドット絵とパレットで表す）
   const subN = S0sub(m), fw = subN ? 0 : (im0 => im0.smooth ? im0.width / PIX_SMOOTH.k : im0.width)(charFrame(m.kind, 0)), size = (subN ? subN * 2 : MONSTERS[m.kind].apexScale ? Math.max(CS, fw / APEX_PAD) * APEX_PAD * MONSTERS[m.kind].apexScale : fw > CS ? fw : CS), big = false,   /* 完全体〜神：飾りの余白（1.5倍）を差し引いた体の大きさで計算 */ off = (CS - size) / 2, offY = CS - size;   // 亜種・細かい絵（36ドット）は1ドット＝1画素で描く   // 亜種：体型（まんまる・巨大・ながなが）の分だけ大きく描く
@@ -2583,7 +2603,7 @@ function auraRing(col, size, fr) {
 }
 function drawHero(h, isLeader) {
   ensureR(h);
-  const px = Math.round(h.rx), py = Math.round(h.ry);
+  const px = snapPx(h.rx), py = snapPx(h.ry);
   const HP_ = (typeof HERO_POSE !== 'undefined' && HERO_POSE) || null;
   if (HP_) SH_LIFT = HP_.dy - ultFloat(h);
   shadow(px, py, 20);
@@ -3174,12 +3194,76 @@ function setCrt(on) {
   document.getElementById('wrap').classList.toggle('crt', on);
 }
 
+// ----- 発熱対策：画面の明るさ（標準115%）は、CSSの全画面フィルタではなく、描き終えたキャンバスに1回だけかける -----
+//  明るく：暗い灰色を「覆い焼き（color-dodge）」で1回塗る＝色×明るさ／暗く：黒を薄く重ねる
+let BRIGHT_V = 1.15;
+function brightPass(g, cvs) {
+  const b = BRIGHT_V; if (!g || !cvs || Math.abs(b - 1) < 0.01) return;
+  g.save(); if (g.resetTransform) g.resetTransform(); else g.setTransform(1, 0, 0, 1, 0, 0);
+  if (b > 1) { const k = Math.round(255 * (1 - 1 / b)); g.globalCompositeOperation = 'color-dodge'; g.fillStyle = `rgb(${k},${k},${k})`; g.fillRect(0, 0, cvs.width, cvs.height); }   // 覆い焼き：色÷(1−k)＝色×明るさ（自分自身を写さないので軽い）
+  else { g.globalCompositeOperation = 'source-over'; g.globalAlpha = Math.min(1, 1 - b); g.fillStyle = '#000'; g.fillRect(0, 0, cvs.width, cvs.height); }
+  g.restore();
+}
 function draw(dt) {
   if (!G) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.lw, cv.lh); return; }
   drawWorld(dt);
   drawHud(dt);
   if (pip.on && !(ECO.on && pip.snap)) { renderPip(); pip.snap = true; }   // ワイプ画面（省エネ時はイベント発生瞬間の1コマだけ描いて静止画に）
+  brightPass(ctx, cv);
 }
+// ----- 発熱対策：止まっている土・岩のマスは8×8マスずつ作り置きし、中身が変わったまとまりだけ描き直す -----
+//  ・時間で動くマス（水気・水脈・魔石・結晶・魔分の紋章・ドラゴン岩・ひび割れ）と通路は、これまで通り毎フレーム描く
+//  ・作り置きは描く倍率（1倍／2倍）ごとに分けて持つ（ワイプ画面と本画面で取り合わない）
+const TC = { on: true, N: 8, maps: new Map(), tmp: null, redraws: 0, max: 40, tick: 0, budget: 3 };
+function tcSig(t) {                                  // 0＝作り置きしない
+  if (t.t === 'rock') return t.dragon ? 0 : 1;
+  if (t.t === 'crack') return t.crackSeen ? 0 : 2;
+  if (t.t !== 'soil') return 0;
+  if (t.src || t.wet || t.core !== undefined || t.cond > 0 || t.np > 300 || t.mp > 300 || manaKindOf(t)) return 0;
+  return 3 + (isDryTile(t) ? 4 : 0) + lvOfPts(t.np) * 8 + lvOfPts(t.mp) * 256;
+}
+function tcChunk(cx, cy, sc) {
+  const N = TC.N; let M = TC.maps.get(sc); if (!M) { M = new Map(); TC.maps.set(sc, M); }
+  const key = cx + cy * 64; let c = M.get(key);
+  if (!c) {
+    const cap = sc >= 2 ? 24 : TC.max;   // 2倍の作り置きは1枚1MBなので24枚まで（iPadのキャンバスのメモリを使いすぎない）
+    if (M.size >= cap) { let ok = null, ot = Infinity; for (const [k, v] of M) if (v.used < ot) { ot = v.used; ok = k; } if (ok !== null) { const o = M.get(ok); if (o && o.cv) { o.cv.width = o.cv.height = 0; } M.delete(ok); } }   // 一番長く使っていないものを、メモリを空けてから捨てる
+    c = { cv: document.createElement('canvas'), sig: new Int32Array(N * N).fill(-1), used: 0, mapId: null }; c.cv.width = c.cv.height = N * CS * sc; c.g = c.cv.getContext('2d'); M.set(key, c);
+  }
+  c.used = ++TC.tick;
+  const sig = TC.tmp || (TC.tmp = new Int32Array(N * N));
+  let dirty = c.mapId !== G.map;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = cx * N + i, y = cy * N + j, v = x < W && y < H ? tcSig(G.map[y][x]) : 0; sig[j * N + i] = v; if (v !== c.sig[j * N + i]) dirty = true; }
+  if (dirty && TC.budget <= 0) return null;   // このフレームの作り直しの上限に達した → このまとまりは今回だけ1マスずつ描く（カクつき防止）
+  if (dirty) {
+    TC.budget--;
+    const g = c.g, saved = ctx;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.cv.width, c.cv.height);
+    g.setTransform(sc, 0, 0, sc, -cx * N * CS * sc, -cy * N * CS * sc); g.imageSmoothingEnabled = false;
+    try { ctx = g; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (sig[j * N + i] > 0) drawTile(cx * N + i, cy * N + j); }
+    finally { ctx = saved; }
+    c.sig.set(sig); c.mapId = G.map; TC.redraws++;
+  }
+  return c;
+}
+// 作り置きを貼ってから、作り置きに入らないマスだけを描く。使えない時は false（従来どおり全部描く）
+function tcDraw(x0, y0, x1, y1) {
+  if (!TC.on || !DIO.on || typeof document === 'undefined' || !document.createElement) return false;
+  const N = TC.N, sc = Math.min(2, Math.max(1, Math.ceil(cam.zoom * (typeof RS !== 'undefined' && RS.s ? RS.s : 1) - 0.05)));
+  const cx0 = Math.floor(x0 / N), cy0 = Math.floor(y0 / N), cx1 = Math.floor(x1 / N), cy1 = Math.floor(y1 / N);
+  TC.budget = 1;                                       // 1フレームに作り直すまとまりは1つまで（拡大・縮小の切り替わりで引っかからないように）
+  for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+    const c = tcChunk(cx, cy, sc);
+    const ya = Math.max(y0, cy * N), yb = Math.min(y1, cy * N + N - 1), xa = Math.max(x0, cx * N), xb = Math.min(x1, cx * N + N - 1);
+    if (!c) { for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) drawTile(x, y); continue; }
+    ctx.drawImage(c.cv, cx * N * CS, cy * N * CS, N * CS, N * CS);
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) if (c.sig[(y - cy * N) * N + (x - cx * N)] <= 0) drawTile(x, y);
+  }
+  return true;
+}
+// キャラの位置：拡大している時は、ゲームの1ドットより細かい「画面の1ドット」単位で置く（ゆっくり歩く時のカクつきを減らす）
+let SNZ = 1;
+const snapPx = v => Math.round(v * SNZ) / SNZ;
 // ワールド（地上・ブロック・キャラ・光）：メイン画面とワイプ画面の共通部分
 function drawWorld(dt) {
   if (!BLK.ready) buildBlocks();
@@ -3195,6 +3279,7 @@ function drawWorld(dt) {
   }
   const ox = Math.round(cam.x * z) - sx, oy = Math.round(cam.y * z) - sy;
   ctx.setTransform(z, 0, 0, z, -ox, -oy);
+  SNZ = Math.max(1, z * (typeof RS !== 'undefined' && RS.s ? RS.s : 1));   // 1ゲームドットが画面の何ドットか（キャラの位置をこの細かさで置く）
   ctx.imageSmoothingEnabled = false;
   // ----- カリング：カメラに映る範囲だけ描く -----
   const x0 = Math.max(0, Math.floor(cam.x / CS) - 2), y0 = Math.max(0, Math.floor(cam.y / CS) - 2);   // カリング：可視範囲±2マス
@@ -3208,7 +3293,7 @@ function drawWorld(dt) {
     for (let x = x0; x <= x1; x++) if (G.map[y][x].t === 'path') { if (a < 0) a = x; b = x; }
     if (a >= 0) bgRect(a * CS, y * CS, (b - a + 1) * CS, CS);
   }
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) drawTile(x, y);
+  if (!tcDraw(x0, y0, x1, y1)) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) drawTile(x, y);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = tile(x, y).t; if (k !== 'path') drawEdges(x, y, k === 'soil' ? 'soil' : 'rock'); }
   if (typeof drawGrime === 'function') drawGrime(x0, y0, x1, y1);   // ひび割れ・苔・湿り
   waterVisTick();
@@ -3508,7 +3593,7 @@ function updateStatus() {
   if (G.phase === 'play' && !G.maou.placed && G.maou.x >= 0 && G.maou.y > 0 && inB(G.maou.x, G.maou.y)) G.maou.placed = true;
   updatePlaceBanner();
   const sy = document.querySelector && document.querySelector('#ticker .say'); if (sy) sy.classList.toggle('idle', !G.speech);
-  const wxEl = $('sWx'); if (wxEl) { const w = G.phase === 'title' ? null : WEATHERS[G.weather || 'clear']; uiTxt(wxEl, w ? `${w.icon} ${w.name}` : ''); wxEl.className = 'wx wx-' + (G.weather || 'clear'); }
+  const wxEl = $('sWx'); if (wxEl) { const w = G.phase === 'title' ? null : WEATHERS[G.weather || 'clear']; uiTxt(wxEl, w ? `${w.icon} ${w.name}` : ''); { const wc = 'wx wx-' + (G.weather || 'clear'); if (wxEl.className !== wc) wxEl.className = wc; } }
   uiTxt($('sPower'), G.power);
   const prepNow = G.phase === 'prep';
   uiTxt($('sTimeL'), prepNow ? (G.prepStage === 'place' ? '魔王設置ターン' : '準備時間：残り') : '時間');
@@ -3585,13 +3670,13 @@ function renderHud2() {
   const cnt = {}; let total = 0;
   for (const m of G.monsters) if (!m.dead) { const g = MONSTERS[m.kind].group; cnt[g] = (cnt[g] || 0) + 1; total++; }
   const pw = armyPower(), rk = (ARMY_RANKS.find(([v]) => pw >= v) || ARMY_RANKS[ARMY_RANKS.length - 1])[1];
-  $('armyPow').textContent = pw.toLocaleString();
-  const re = $('armyRank'); re.textContent = rk; re.className = 'rk r' + rk;
-  $('armySub').textContent = `魔物 ${total}体 ／ 次のランクまで ${(() => { const i = ARMY_RANKS.findIndex(([, r]) => r === rk); return i > 0 ? (ARMY_RANKS[i - 1][0] - pw).toLocaleString() : '—'; })()}`;
-  $('ecoTotal').textContent = `（計 ${total}体）`;
-  $('ecoBar').innerHTML = total ? ECO_COLS.filter(([g]) => cnt[g]).map(([g, nm, col]) => `<i style="width:${(cnt[g] / total * 100).toFixed(1)}%;background-color:${col}" title="${nm} ${cnt[g]}体"></i>`).join('') : '<i class="empty" style="width:100%"></i>';
-  $('ecoLegend').innerHTML = ECO_COLS.filter(([g]) => cnt[g] || ['moss', 'bug', 'lizard', 'aqua'].includes(g)).map(([g, nm, col])   /* 10系統：いない系統は凡例を省く */ => `<span><i style="background:${col}"></i>${nm} ${cnt[g] || 0}${total ? `（${Math.round((cnt[g] || 0) / total * 100)}%）` : ''}</span>`).join('');
-  $('ecoReport').innerHTML = ecoReport(cnt, total).map(([k, t]) => `<span class="${k}">${k === 'bad' ? '⚠' : k === 'warn' ? '△' : k === 'info' ? 'ⓘ' : '◎'} ${t}</span>`).join('');
+  uiTxt($('armyPow'), pw.toLocaleString());   // 発熱対策：変わった時だけ書き換える
+  const re = $('armyRank'); uiTxt(re, rk); if (re.className !== 'rk r' + rk) re.className = 'rk r' + rk;
+  uiTxt($('armySub'), `魔物 ${total}体 ／ 次のランクまで ${(() => { const i = ARMY_RANKS.findIndex(([, r]) => r === rk); return i > 0 ? (ARMY_RANKS[i - 1][0] - pw).toLocaleString() : '—'; })()}`);
+  uiTxt($('ecoTotal'), `（計 ${total}体）`);
+  uiHtml($('ecoBar'), total ? ECO_COLS.filter(([g]) => cnt[g]).map(([g, nm, col]) => `<i style="width:${(cnt[g] / total * 100).toFixed(1)}%;background-color:${col}" title="${nm} ${cnt[g]}体"></i>`).join('') : '<i class="empty" style="width:100%"></i>');
+  uiHtml($('ecoLegend'), ECO_COLS.filter(([g]) => cnt[g] || ['moss', 'bug', 'lizard', 'aqua'].includes(g)).map(([g, nm, col])   /* 10系統：いない系統は凡例を省く */ => `<span><i style="background:${col}"></i>${nm} ${cnt[g] || 0}${total ? `（${Math.round((cnt[g] || 0) / total * 100)}%）` : ''}</span>`).join(''));
+  uiHtml($('ecoReport'), ecoReport(cnt, total).map(([k, t]) => `<span class="${k}">${k === 'bad' ? '⚠' : k === 'warn' ? '△' : k === 'info' ? 'ⓘ' : '◎'} ${t}</span>`).join(''));
 }
 // ----- 右上：勇者パーティ一覧（リアルタイムHPバー） -----
 const hpCol = r => r > 0.5 ? '#40e040' : r > 0.25 ? '#f0d020' : '#f03030';
@@ -3626,9 +3711,10 @@ function upcomingHeroes() {
 let heroPanelT = 0;
 function renderHeroPanel() {
   const now = performance.now(); if (now - heroPanelT < 120) return; heroPanelT = now;
+  const bc = document.body.classList; if (bc && bc.contains('fsl') && !bc.contains('sideOpen')) { lastHeroKey = ''; return; }   // 発熱対策：勇者一覧を閉じている間は書き換えない（開いた瞬間に作り直す）
   const ro = G.roster || [];
   const alive = ro.filter(h => h.hp > 0 && !h.escaped).length, up = upcomingHeroes();
-  $('heroHead').innerHTML = ro.length ? `勇者：残り <b>${alive}</b> / ${ro.length} 人` : '勇者パーティ';
+  const hh = ro.length ? `勇者：残り <b>${alive}</b> / ${ro.length} 人` : '勇者パーティ'; if ($('heroHead').__h !== hh) { $('heroHead').innerHTML = hh; $('heroHead').__h = hh; }
   const key = ro.map(h => h.uid + heroTag(h) + h.type + h.rank).join('|') + '|' + up;
   if (key !== lastHeroKey) {
     lastHeroKey = key;
@@ -3732,11 +3818,12 @@ function outlineText(text, x, y, color, lw = 4) {
   ctx.fillStyle = color; ctx.fillText(text, x, y); ctx.lineWidth = 1;
 }
 // ぼかし無しの8方向の黒縁取り（1〜1.5px）→ 塗り。出現時に1回だけオフスクリーンへ焼き込む
+const dmPool = [];
 function dmBake(c) {
   ctx.font = dmFont(c);
   const h = DM_LH, o = c.big === 2 ? 1.5 : 1.2;
   c.w = Math.ceil(ctx.measureText(c.text).width) + 8; c.h = h;
-  const img = document.createElement('canvas'); img.width = c.w + 6; img.height = h;
+  const img = dmPool.pop() || document.createElement('canvas'); img.width = c.w + 6; img.height = h;   // 画面から出たコメントの板を使い回す（幅・高さを決め直すと中身は消える）
   const g2 = img.getContext('2d');
   if (g2 && g2.fillText) {
     g2.font = dmFont(c); g2.textAlign = 'left'; g2.textBaseline = 'middle';
@@ -3763,7 +3850,7 @@ function dmUpdate(dt) {
   if (!DM.on) { DM.list.length = 0; DM.queue.length = 0; DM.heroQ.length = 0; DM.monQ.length = 0; telopHide(); return; }
   dmAmbient(dt); emonAmbient(dt);
   const v = DM_SPEED * (DM.speed || 1) * dmMoodSpeed() * dt;   // コメント速度 0.5x〜2.0x（ピンチ時は1.5倍）
-  for (let i = DM.list.length - 1; i >= 0; i--) { const c = DM.list[i]; c.x -= v * (c.vk || 1); if (c.x + c.w < -8) swapRemove(DM.list, i); }
+  for (let i = DM.list.length - 1; i >= 0; i--) { const c = DM.list[i]; c.x -= v * (c.vk || 1); if (c.x + c.w < -8) { if (c.img && dmPool.length < 48) { dmPool.push(c.img); c.img = null; } swapRemove(DM.list, i); } }
   const now = Date.now() / 1000;
   const expire = q => { for (let i = q.length - 1; i >= 0; i--) if (q[i].t0 && now - q[i].t0 > (q[i].prio ? 40 : q === DM.queue ? DM_WAIT : 12)) q.splice(i, 1); };
   expire(DM.queue); expire(DM.heroQ); expire(DM.monQ);
@@ -3785,7 +3872,7 @@ function dmUpdate(dt) {
 // 流れるコメントは画面の中央の「円」の中でふわっと消え、円を抜けるとまた現れる（戦闘の真ん中を隠さない）
 //  ・円の大きさは画面の短い辺に比例し、ズームしているほど少し大きく（拡大した魔物・勇者を隠さない）
 const DM_GAP = { r: 0.30, fade: 0.55, zoomK: 0.35, zMin: 0.85, zMax: 1.45 };
-let dmLayer = null, dmMaskKey = '', dmMask = null;
+let dmLayer = null, dmMaskKey = '', dmMask = null, dmCirc = null;
 function dmLayerCtx() {
   if (typeof document === 'undefined' || !document.createElement) return null;
   if (!dmLayer) { dmLayer = document.createElement('canvas'); dmLayer.ctx = dmLayer.getContext && dmLayer.getContext('2d'); }
@@ -3800,30 +3887,46 @@ function dmLayerCtx() {
     const k = r0 / r1;
     g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(k * 0.85, 'rgba(0,0,0,1)'); g.addColorStop(k, 'rgba(0,0,0,0.85)');
     g.addColorStop(k + (1 - k) * 0.5, 'rgba(0,0,0,0.35)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-    dmMask = g; dmMaskKey = key;
+    dmMask = g; dmMaskKey = key; dmCirc = { cx, cy, r1 };
   }
   return dmLayer.ctx;
 }
 function drawDanmaku() {
   if (!DM.on || !DM.list.length) return;
   const a = dmPhaseAlpha();
-  const L = dmLayerCtx(), dc = L || ctx;
-  if (L) { L.setTransform(1, 0, 0, 1, 0, 0); L.globalCompositeOperation = 'source-over'; L.clearRect(0, 0, dmLayer.width, dmLayer.height); L.setTransform(ctx.getTransform ? ctx.getTransform() : new DOMMatrix()); }
-  else ctx.globalAlpha = a;
+  const L = dmLayerCtx(), C = dmCirc;
+  // 発熱対策：中央の円にかからないコメントは画面に直接描く。円にかかるものだけ別の板に描き、円のまわりの四角だけを抜いて貼る
+  const kq = cv.width / Math.max(1, cv.lw);
+  const cxl = C ? C.cx / kq : 0, cyl = C ? C.cy / kq : 0, rl = C ? C.r1 / kq : 0;
+  const hit = dmHit; hit.length = 0;
+  ctx.globalAlpha = a;
   let nEco = 0;
   for (const c of DM.list) {
     if (ECO.on && ++nEco > 18) break;                  // 省エネ：同時に描くコメント数を絞る
     if (c.lane >= DM_LANES) continue;
     const x = Math.round(c.x), y = DM_TOP + c.lane * DM_LH;
     if (!c.img) dmBake(c);
-    if (c.img) dc.drawImage(c.img, x - 3, y);
+    if (!c.img) continue;
+    const x0 = x - 3, x1 = x0 + c.img.width, y1 = y + c.img.height;
+    if (L && C && x1 > cxl - rl && x0 < cxl + rl && y1 > cyl - rl && y < cyl + rl) hit.push(c.img, x0, y);
+    else ctx.drawImage(c.img, x0, y);
   }
-  if (L) {
-    L.setTransform(1, 0, 0, 1, 0, 0); L.globalCompositeOperation = 'destination-out'; L.fillStyle = dmMask; L.fillRect(0, 0, dmLayer.width, dmLayer.height); L.globalCompositeOperation = 'source-over';
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(dmLayer, 0, 0, cv.lw, cv.lh); ctx.restore();
+  if (hit.length) {
+    let xa = Infinity, xb = -Infinity, ya = Infinity, yb = -Infinity;   // 円にかかるコメント全体を囲む四角（円の外は抜いても変わらない）
+    for (let i = 0; i < hit.length; i += 3) { xa = Math.min(xa, hit[i + 1]); xb = Math.max(xb, hit[i + 1] + hit[i].width); ya = Math.min(ya, hit[i + 2]); yb = Math.max(yb, hit[i + 2] + hit[i].height); }
+    const bx = Math.max(0, Math.floor(xa * kq) - 2), bx2 = Math.min(cv.width, Math.ceil(xb * kq) + 2);
+    const by = Math.max(0, Math.floor(ya * kq) - 2), by2 = Math.min(cv.height, Math.ceil(yb * kq) + 2);
+    if (bx2 > bx && by2 > by) {
+      L.setTransform(1, 0, 0, 1, 0, 0); L.globalCompositeOperation = 'source-over'; L.globalAlpha = 1; L.clearRect(bx, by, bx2 - bx, by2 - by);
+      L.setTransform(ctx.getTransform ? ctx.getTransform() : new DOMMatrix());
+      for (let i = 0; i < hit.length; i += 3) L.drawImage(hit[i], hit[i + 1], hit[i + 2]);
+      L.setTransform(1, 0, 0, 1, 0, 0); L.globalCompositeOperation = 'destination-out'; L.fillStyle = dmMask; L.fillRect(bx, by, bx2 - bx, by2 - by); L.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(dmLayer, bx, by, bx2 - bx, by2 - by, bx / kq, by / kq, (bx2 - bx) / kq, (by2 - by) / kq); ctx.restore();
+    }
   }
   ctx.globalAlpha = 1; ctx.lineWidth = 1;
 }
+const dmHit = [];
 // ----- 勇者のセリフ・登場メッセージ：専用テロップ（不透明・濃紺の座布団＋金枠／登場は赤枠） -----
 const TELOP = { el: null, cur: null, t: 0 };
 function telopEl() {
@@ -6076,3 +6179,8 @@ function motionBack(x0, y0, x1, y1) {
   fx2Tick(dt); drawFx2Back(); drawCrumble(dt);
 }
 function motionFront() { drawFx2Front(); }
+// ----- 土の模様（約60ms）は、タイトル画面の空き時間に先に作っておく（ステージ開始やズーム時の引っかかりを無くす） -----
+(() => {
+  const pre = () => { try { if (DIO.on && !DIO.pat) dioBuildPattern(); } catch (e) {} };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(pre, { timeout: 4000 }); else setTimeout(pre, 1500);
+})();

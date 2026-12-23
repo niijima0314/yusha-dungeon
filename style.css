@@ -2226,3 +2226,36 @@ body #menuPanel { max-height: calc(100vh - var(--top-h, 60px) - var(--dock-h, 90
   background: linear-gradient(#e0a020, #a06010); color: #fff; border-color: #ffe080;
 }
 #overlay .evres .menu button:hover, #overlay .gl-result .menu button:hover { filter: brightness(1.12); }
+
+/* ===== 発熱対策：常に動く光の演出は、描き直しのいらない「重ねた光の層の濃さ（opacity）」で動かす ===== */
+@keyframes hgGlowA { 50% { opacity: 1; } }
+@keyframes hgGlowB { to { opacity: 1; } }
+#title .nbtn.big { animation: ttPulse 1.6s ease-in-out infinite !important; box-shadow: 0 0 0 3px #000, 0 0 10px rgba(255,200,60,.4); }
+#title .nbtn.big::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 26px rgba(255,200,60,.95), 0 0 50px rgba(255,90,30,.5); opacity: 0; animation: hgGlowA 1.2s ease-in-out infinite; }
+#overlay .pw-card.ok { animation: none; position: relative; }
+#overlay .pw-card.ok::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 16px #ffd76aaa, inset 0 0 12px #ffd76a33; opacity: 0; animation: hgGlowB 1.4s ease-in-out infinite alternate; }
+
+/* ===== 発熱対策：ゲーム画面・タイトル背景の全画面CSSフィルタをやめる（明るさはキャンバスに焼き込む） ===== */
+#cv { filter: none; }
+#ttCv { filter: brightness(var(--bright)); }   /* タイトルは画面の実画素で描くので、明るさだけのCSS補正（GPUには軽い）のまま */
+body.ultInvert #cv { filter: invert(1) hue-rotate(180deg) !important; }
+
+/* ===== 発熱対策：毎フレーム変わるゲーム画面・タイトルの上に重なる部品は、後ろのぼかし（backdrop-filter）を使わない ===== */
+#title .tt-arrow, body.fsl #topbar, body.fsl #side section, body.fsl #side .help, body.fsl #hud2, body.fsl #controls { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+body.fsl #side section, body.fsl #side .help { background: rgba(16,14,28,.88); }
+
+/* ===== 発熱対策：「準備完了」「魔王設置」の点滅は、光の層の濃さで動かす（ボタンの描き直しなし） ===== */
+.tool.maou.pulse:not(.on), #controls .ready.pulse:not(:disabled) { animation: none; position: relative; }
+.tool.maou.pulse:not(.on)::after, #controls .ready.pulse:not(:disabled)::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 4px rgba(255,96,255,0.45); opacity: 0; animation: hgGlowA 1s infinite; }
+
+/* ===== 全画面の切り替えボタン（右上の丸ボタン）：⛶で全画面、全画面中は✕で閉じる ===== */
+#fsFab { position: fixed; z-index: 45; top: calc(var(--top-h, 40px) + 6px); right: max(calc(6 * var(--u, 1px)), env(safe-area-inset-right));
+  width: 38px; height: 38px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.75); background: rgba(10,12,24,.72); color: #fff;
+  font: 900 20px/1 system-ui, sans-serif; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  box-shadow: 0 2px 0 rgba(0,0,0,.6); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#fsFab:active { transform: translateY(2px); box-shadow: none; }
+#fsFab.on { background: rgba(150,20,30,.85); border-color: #ffd0d0; font-size: 18px; }
+body.sideOpen #fsFab { right: calc(12 * var(--u, 1px) + 200 * var(--u, 1px)); }
+body:has(#title.show) #fsFab { z-index: 1001; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: 42px; height: 42px; border: 3px solid #000; box-shadow: 0 3px 0 #000; }
+body:has(#title.show.modes) #fsFab, body:has(#title .tt-modal.show) #fsFab, body.pwaApp:not(.fsOn) #fsFab { display: none; }
+body.ovOn:not(:has(#title.show)) #fsFab { display: none; }

@@ -29,7 +29,8 @@
   document.body.append(dock, info);
   const $ = id => document.getElementById(id);
   const refit = () => { try { if (typeof fitLayout === 'function') fitLayout(); } catch (e) {} };
-  let openT = 0;
+  if (typeof ResizeObserver !== 'undefined') { let ih = -1; new ResizeObserver(es => { const h = Math.round(es[0].contentRect.height); if (h !== ih) { ih = h; refit(); } }).observe(info); }   // 情報バーの高さ（1行⇔2行）が変わったら並びを測り直す
+  let openT = 0, fitKey = '';
   const openDock = on => { dock.classList.toggle('open', on); $('hgTab').textContent = on ? '▶' : '◀'; openT = on ? 4 : 0; };
   const setWide = on => {
     if (document.body.classList.contains('hgWide') === on) return;
@@ -58,12 +59,15 @@
     if (!inGame && stageKey) setWide(false);
     stageKey = key;
     // 隠したのに画面の大きさが追いついていない時（ゲーム側が途中で測り直した時など）は測り直す
-    try { if (inGame && document.body.classList.contains('hgWide') && !document.body.classList.contains('hgPeek') && (HUD.top > 1 || HUD.bottom > 1)) refit(); } catch (e) {}
+    // 発熱対策：上下のバーの位置・画面の大きさが前回と変わった時だけ（毎回は測り直さない）
+    try { if (inGame && document.body.classList.contains('hgWide') && !document.body.classList.contains('hgPeek')) {
+      const k = Math.round($('topbar').getBoundingClientRect().bottom) + ',' + Math.round($('controls').getBoundingClientRect().top) + ',' + innerWidth + ',' + innerHeight;
+      if (k !== fitKey) { fitKey = k; refit(); } } else fitKey = ''; } catch (e) {}
     if (openT > 0 && !document.body.classList.contains('hgPeek')) { openT -= 0.25; if (openT <= 0) openDock(false); }
-    const r = $('tReady'); $('hgReady').hidden = !(r && r.offsetParent !== null && getComputedStyle(r).display !== 'none' && !r.disabled);
+    const r = $('tReady'); const hr = !(r && r.offsetParent !== null && getComputedStyle(r).display !== 'none' && !r.disabled); if ($('hgReady').hidden !== hr) $('hgReady').hidden = hr;
     if (!document.body.classList.contains('hgWide')) return;
     const tx = id => ($(id) ? $(id).textContent : '');
-    info.innerHTML = `<span>${tx('sStage').slice(0, 18)}</span><span>掘パワー <b>${tx('sPower')}</b></span><span class="t">${tx('sTimeL')} ${tx('sTime')}${tx('sTimeU')}</span><span>勇者 <b>${tx('sHero')}</b></span>`;
+    const html = `<span>${tx('sStage').slice(0, 18)}</span><span>掘パワー <b>${tx('sPower')}</b></span><span class="t">${tx('sTimeL')} ${tx('sTime')}${tx('sTimeU')}</span><span>勇者 <b>${tx('sHero')}</b></span>`; if (info.__h !== html) { info.innerHTML = html; info.__h = html; }   // 変わった時だけ書き換える（描き直しを減らす）
   }, 250);
 })();
 
@@ -96,12 +100,12 @@
     try { const t = document.getElementById('title'); const titleOn = t && t.offsetWidth > 0 && getComputedStyle(t).display !== 'none' && getComputedStyle(t).visibility !== 'hidden';
       inGame = !titleOn && G.phase !== 'title' && !document.body.classList.contains('ura'); } catch(e) {}
     box.classList.toggle('show', inGame);
-    const c = document.getElementById('controls'); document.documentElement.style.setProperty('--hgCtrlH', (c ? c.offsetHeight : 0) + 'px');
+    const c = document.getElementById('controls'), ch = (c ? c.offsetHeight : 0) + 'px'; if (sync.__ch !== ch) { document.documentElement.style.setProperty('--hgCtrlH', ch); sync.__ch = ch; }   // 変わった時だけ
     box.querySelectorAll('button').forEach(b => {
-      const s = src(b.dataset.q); if (!s) { b.hidden = true; return; }
-      b.hidden = s.style.display === 'none';
+      const s = src(b.dataset.q); if (!s) { if (!b.hidden) b.hidden = true; return; }
+      const hd = s.style.display === 'none'; if (b.hidden !== hd) b.hidden = hd;
       b.classList.toggle('on', s.classList.contains('on'));
-      const sp = s.querySelector('span'); b.querySelector('span').textContent = sp ? sp.textContent.replace(/[（）()]/g,'') : '';
+      const sp = s.querySelector('span'), tv = sp ? sp.textContent.replace(/[（）()]/g,'') : '', bs = b.querySelector('span'); if (bs.textContent !== tv) bs.textContent = tv;
     });
   }
   setInterval(sync, 200); sync();
