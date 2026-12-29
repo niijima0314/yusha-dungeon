@@ -1474,6 +1474,20 @@ function checkHelp(h) {
 }
 // 勇者は魔物をすり抜けられない：生きている魔物（手なずけた魔物は除く）がいるマスには入れない
 function heroBlocked(x, y) { for (const m of G.monsters) if (!m.dead && !(m.tamed > 0) && m.x === x && m.y === y) return m; return null; }
+// 魔王を運ぶ勇者の疲れ（2026-12-29）：魔物に囲まれて進めないまま勝負が長引くのを防ぐ
+//  運び始めて30秒までは今まで通り。それを過ぎると体力が減り始め、時間がたつほど速く減る（休まず運び続けると、合計67秒ほどで力尽きる）
+//  ふだんの連行は25秒前後で終わるので、強さのバランスはほとんど変わらない。裏世界（自分が勇者側）では疲れない
+const CARRY_TIRE = { from: 30, rate: 0.005, add: 0.0012 };   // 減る割合（最大HPに対して・毎秒）＝ rate ＋ add×（30秒を過ぎてからの秒数）
+function carryTire(h, dt) {
+  h.carryT = (h.carryT || 0) + dt;
+  const over = h.carryT - CARRY_TIRE.from; if (over <= 0 || h.hp <= 0) return;
+  if (!h.tired) { h.tired = true; h.tireN = 0; h.tireA = 0; setBubble(h, 'q', 1.5); heroSay(h, 'tired', 0); viewer('carryTired', 2, 5); msg(`${h.name}は魔王が重くて疲れてきた！ 体力がだんだん減っていく…`, 'hl'); }
+  const d = h.maxHp * (CARRY_TIRE.rate + CARRY_TIRE.add * over) * dt; h.hp -= d; h.tireA += d; h.tireN += dt;
+  if (h.tireN >= 1) {   // 1秒ごとに、減った分の数字と汗
+    G.pops.push({ x: (h.x + 0.5) * CS, y: h.y * CS + 6, vx: (Math.random() - 0.5) * 40, vy: -80, t: 0.8, text: '-' + Math.max(1, Math.round(h.tireA)), color: '#9fe8ff', big: false });
+    burst(h.x, h.y, ['#9fe8ff', '#ffffff'], 3); h.tireN = 0; h.tireA = 0;
+  }
+}
 function moveHero(h, p, dt) {
   if (!h.entered) {
     if (h.surf) { if (!surfStep(h, p, dt)) return; h.enterT = 0; }   // 地上を進軍中（階段を下りきったら入る）
@@ -1489,7 +1503,7 @@ function moveHero(h, p, dt) {
     h.fleeing = true; setBubble(h, 'q', 1.5); heroSay(h, 'retreat', 0); viewer('retreat', 1, 5);
     msg(`${h.name}は絶体絶命と見て、入り口へ逃げ出した！`);
   } else if (h.fleeing && h.hp > h.maxHp * 0.4) h.fleeing = false;     // 回復したら戦線復帰
-  if (h.carrying) { h.cast = null; h.camp = false; h.digging = null; h.crystalSet = null; }   // 運び手は詠唱・休憩・壁掘り・設置をやめて運ぶことに専念
+  if (h.carrying) { h.cast = null; h.camp = false; h.digging = null; h.crystalSet = null; if (G.mode !== 'ura') carryTire(h, dt); }   // 運び手は詠唱・休憩・壁掘り・設置をやめて運ぶことに専念
   if (h.stun > 0 || isAsleep(h)) { h.noMoveT = 0; return; }   // 気絶・睡眠中は動けない（他の仲間は待たない）
   if (h.cast) return;                                         // 詠唱中は動かない
   if (crystalSetStep(h, p, dt) || wallDigStep(h, dt)) return; // クリスタル設置中・壁掘り中
@@ -1558,7 +1572,7 @@ function moveHero(h, p, dt) {
     maou.x = h.x; maou.y = h.y;
     if (same(h, ENTRANCE)) { if (G.noMarch) lose(); else surfCarryOut(h, p); return; }
   } else if (!maou.carried && maou.placed && same(h, maou) && !p.retreating) {
-    h.carrying = true; maou.carried = true; if (G.ura) G.ura.everCarried = true;
+    h.carrying = true; maou.carried = true; h.carryT = 0; h.tired = false; if (G.ura) G.ura.everCarried = true;
     setBubble(h, 'ex'); Sound.play('alert'); maouSay('carried');
     heroSay(h, 'carry', 0); viewer('gaba', 2); viewer('carry', 4 + rnd(3)); DM.pinchT = 1.2; dmMood('pinch', 8);   // ピンチの大弾幕
     pipEvent('carry', h.x, h.y, '魔王が連行された！', h);
@@ -2799,7 +2813,7 @@ function update(dt) {
       heroDeathMana(h);                                     // 倒れた勇者：2〜5の魔分を周り2マスまでの土へ散らす                          // 倒れた勇者の骨（つつくとスケルトン）
       if (h.carrying) {
         h.carrying = false; G.maou.carried = false; maouSay('freed'); viewer('freed', 2);
-        msg(`${h.name}を倒した！ 魔王はその場で解放された！`);
+        msg(h.tired ? `${h.name}は魔王の重さに力尽きた！ 魔王はその場で解放された！` : `${h.name}を倒した！ 魔王はその場で解放された！`);
       } else msg(`${h.name}を倒した！`);
     }
     p.members = p.members.filter(h => h.hp > 0);
@@ -11234,7 +11248,7 @@ function followTick(dt) {
 function heroStateText(h) {
   const st = h.st || {};
   if (h.surf) return h.surf.ph === 'home' ? ['お城へ帰還中', '#c0c0c0'] : h.surf.ph === 'down' ? ['階段を下りている', '#ffe080'] : ['地上を進軍中', '#ffe080'];
-  if (h.carrying) return ['魔王を連行中！', '#ff4040'];
+  if (h.carrying) return h.tired ? ['魔王が重くて疲れている…', '#9fe8ff'] : ['魔王を連行中！', '#ff4040'];
   if (h.cast) return [`大魔法の詠唱中！（叩け ${h.cast.hits}/${CAST_HITS}）`, '#ff6080'];
   if (h.crystalSet) return ['セーブクリスタル設置中！', '#60c8ff'];
   if (h.digging) return ['通路を探している', '#e0b060'];

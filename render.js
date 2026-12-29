@@ -3700,7 +3700,7 @@ function heroTag(h) {
   if (h.escaped) return '<em class="esc">生還</em>';
   if (!h.entered) return h.surf && h.surf.ph === 'gate' ? '<em>城内</em>' : h.surf && h.surf.ph === 'home' ? '<em>帰還中</em>' : h.surf ? '<em>進軍中</em>' : '<em>待機</em>';
   if (h.boss && !h.carrying && !(h.help > 0)) return '<em class="boss">BOSS</em>';
-  if (h.carrying) return '<em class="c">運搬</em>';
+  if (h.carrying) return h.tired ? '<em class="c">疲労</em>' : '<em class="c">運搬</em>';
   if (h.help > 0) return '<em class="h">助けて</em>';
   if (h.party && h.party.retreating) return '<em class="r">撤退</em>';
   return '';
@@ -3758,7 +3758,7 @@ function heroActionText(h) {
   if (h.camp) return '焚き火で休憩中（HP回復中）';
   if (inSteam(h.x, h.y)) return '蒸気で方向感覚を失って迷走中';
   if (isAsleep(h)) return '眠っている';
-  if (h.carrying) return '魔王を連行中！（入り口へ向かっている）';
+  if (h.carrying) return h.tired ? '魔王が重くて疲れている（体力が減っていく）' : '魔王を連行中！（入り口へ向かっている）';
   if (h.party && h.party.retreating) return '入り口へ撤退中';
   if (h.fleeing) return '絶体絶命！ 入り口へ逃走中';
   if (h.help > 0) return '仲間に救援を求めている';
