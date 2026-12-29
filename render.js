@@ -4331,7 +4331,7 @@ function wrapSay(say) {
 const QKR = { t: -1e9, r: null };
 function quickRect() {
   const now = performance.now(); if (now - QKR.t < 1000) return QKR.r;
-  QKR.t = now; QKR.r = null; const e = $('hgQuick');
+  QKR.t = now; QKR.r = null; const u = $('hgUra'), e = u && u.classList.contains('show') && u.offsetHeight > u.offsetWidth ? u : $('hgQuick');   // 裏世界では特技のボタン（縦並びの時）
   if (e && e.classList.contains('show')) { const q = e.getBoundingClientRect(); if (q.width > 0) QKR.r = { r: q.right * HUD.q, t: q.top * HUD.q, b: q.bottom * HUD.q }; }
   return QKR.r;
 }

@@ -68,7 +68,7 @@
     if (!document.body.classList.contains('hgWide')) return;
     const tx = id => ($(id) ? $(id).textContent : '');
     let sg = tx('sStage').split('「')[0].trim(); if (sg.length > 26) sg = sg.slice(0, 25) + '…';   // 面の名前だけ省く（前は18文字で切っていて「11/24」が「11/2」になっていた）
-    const html = `<span>${sg}</span><span>掘パワー <b>${tx('sPower')}</b></span><span class="t">${tx('sTimeL')} ${tx('sTime')}${tx('sTimeU')}</span><span>勇者 <b>${tx('sHero')}</b></span>`; if (info.__h !== html) { info.innerHTML = html; info.__h = html; }   // 変わった時だけ書き換える（描き直しを減らす）
+    const html = `<span>${sg}</span><span>掘パワー <b>${tx('sPower')}</b></span><span class="t">${document.body.classList.contains('ura') && tx('uraTimer') || `${tx('sTimeL')} ${tx('sTime')}${tx('sTimeU')}`}</span><span>勇者 <b>${tx('sHero')}</b></span>`; if (info.__h !== html) { info.innerHTML = html; info.__h = html; }   // 変わった時だけ書き換える（描き直しを減らす）
   }, 250);
 })();
 
@@ -110,6 +110,30 @@
     });
   }
   setInterval(sync, 200); sync();
+})();
+
+/* 裏世界：広い表示では上の帯ごと隠れていた特技（指揮棒・落雷・干ばつ・赤スパ・カード）を、左端に小さく出す。押すと帯のボタンと同じ動き */
+(function(){
+  const box = document.createElement('div'); box.id = 'hgUra'; document.body.appendChild(box);
+  const src = () => { const el = document.getElementById('uraTop'); return el ? [...el.querySelectorAll('button[data-uratool], button[data-uramir], button[data-uraact="cards"]')] : []; };
+  let key = '';
+  const set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+  function sync(){
+    const B = document.body.classList; let on = false;
+    try { on = B.contains('ura') && B.contains('hgWide') && !B.contains('hgPeek') && !B.contains('ovOn') && G.phase === 'play' && !!G.ura; } catch(e) {}
+    const S = on ? src() : []; if (!S.length) on = false;
+    if (box.classList.contains('show') !== on) box.classList.toggle('show', on);
+    if (!on) return;
+    // スマホ縦でUIサイズが大きい時など、下から出る勇者のセリフがボタンの高さまで来たら、セリフをボタンの右側へ寄せる
+    const tl = document.getElementById('heroTelop'); if (tl && tl.classList.contains('show') && innerWidth <= 700) { const a = box.getBoundingClientRect(), t = tl.getBoundingClientRect(), hit = a.height > a.width && t.top < a.bottom + 4 && t.bottom > a.top; if (B.contains('hgTlR') !== hit) B.toggle('hgTlR', hit); }
+    const k = S.map(b => b.querySelector('b').textContent).join();
+    if (k !== key) { key = k; box.innerHTML = S.map((b, i) => `<button data-i="${i}" title="${b.querySelector('b').textContent}"><i>${b.querySelector('i').textContent}</i><b>${b.querySelector('b').textContent}</b><small></small></button>`).join(''); }
+    [...box.children].forEach((b, i) => { const s = S[i]; if (!s) return;
+      const o = s.classList.contains('on'), p = s.classList.contains('poor'); if (b.classList.contains('on') !== o) b.classList.toggle('on', o); if (b.classList.contains('poor') !== p) b.classList.toggle('poor', p);
+      const t = s.querySelector('small'); set(b.querySelector('small'), t ? t.textContent : o ? '使用中' : ''); });
+  }
+  box.addEventListener('click', ev => { const b = ev.target.closest('button[data-i]'); if (!b) return; const s = src()[+b.dataset.i]; if (s) s.click(); sync(); });
+  setInterval(sync, 200);
 })();
 
 /* タイトルの窓（オプション・ショップなど）でボタンを押して中身が作り直されたときも「開く演出」を流さない */

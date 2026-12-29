@@ -539,3 +539,27 @@ html body #acctBadge span { max-width: 9em; overflow: hidden; text-overflow: ell
 /* フィーバーの札：ホロは暗い板なので、明るい文字のまま */
 html body #feverHud b { color: #ffd76a !important; text-shadow: 0 0 6px rgba(255,190,60,.5); }
 html body #feverHud em small { color: #cfeee8 !important; }
+
+/* 裏世界の特技（広い表示の左端） */
+#hgUra { position: fixed; left: 8px; top: 50%; transform: translateY(-50%); z-index: 60; display: none; flex-direction: column; gap: 6px; }
+#hgUra.show { display: flex; }
+#hgUra button { width: 62px; min-height: 54px; padding: 4px 2px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: rgba(4,26,34,.78);
+  border: 1px solid rgba(77,255,210,.55); color: #e6fff9; font-family: inherit; cursor: pointer; box-shadow: 0 0 10px rgba(77,255,210,.25); -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#hgUra i { font-style: normal; font-size: 19px; line-height: 1.05; }
+#hgUra b { font-size: 11px; line-height: 1.15; font-weight: 700; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+#hgUra small { font-size: 10.5px; line-height: 1.1; color: #ffd76a; font-variant-numeric: tabular-nums; }
+#hgUra small:empty { display: none; }
+#hgUra button.on { background: rgba(30,150,130,.88); border: 2px solid #9ffff0; box-shadow: 0 0 16px rgba(77,255,210,.7); }
+#hgUra button.poor i, #hgUra button.poor b { opacity: .5; }
+#hgUra button.poor small { color: #ff9ab0; }
+#hgUra button:active { transform: scale(.94); }
+/* 背の低い画面（横向き・小さいスマホ）：縦に5つ入らないので、左上に横並び */
+@media (max-width: 700px) and (min-height: 701px) { #hgUra { top: calc(var(--telop-top, 120px) + 46px); transform: none; } }   /* スマホ縦：下から出る勇者のセリフと重ならないよう上寄せ */
+@media (max-height: 700px) and (max-width: 520px) { html body.ura.hgWide #feverHud { margin-top: 46px !important; } html body.hgWide #heroTelop, html body.hgWide.ura #heroTelop { right: 30px !important; } }
+@media (max-height: 520px), (max-height: 700px) and (max-width: 520px) {
+  #hgUra { flex-direction: row; gap: 4px; transform: none; top: calc(var(--telop-top, 90px) + 3px); }
+  #hgUra button { width: 42px; min-height: 40px; padding: 2px 0; }
+  #hgUra i { font-size: 15px; } #hgUra b { font-size: 9.5px; letter-spacing: -.3px; } #hgUra small { font-size: 9px; }
+  body.ura.hgWide #ecoCombo { top: calc(var(--telop-top, 64px) + 52px); }
+}
+html body.hgTlR.ura.hgWide #heroTelop { left: 76px !important; right: 30px !important; }
