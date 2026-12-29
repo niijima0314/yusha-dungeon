@@ -2259,3 +2259,50 @@ body.sideOpen #fsFab { right: calc(12 * var(--u, 1px) + 200 * var(--u, 1px)); }
 body:has(#title.show) #fsFab { z-index: 1001; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: 42px; height: 42px; border: 3px solid #000; box-shadow: 0 3px 0 #000; }
 body:has(#title.show.modes) #fsFab, body:has(#title .tt-modal.show) #fsFab, body.pwaApp:not(.fsOn) #fsFab { display: none; }
 body.ovOn:not(:has(#title.show)) #fsFab { display: none; }
+/* ===== 小さいスマホ（幅389px以下）：タイトル下のアイコン6個が左にはみ出さないよう、すき間と大きさを画面幅に合わせる ===== */
+@media (max-width: 389px) {
+  #title .tt-icons { gap: 4px; left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); justify-content: flex-end; }
+  #title .ticon { width: min(56px, calc((100vw - 12px - 20px) / 6)); height: min(56px, calc((100vw - 12px - 20px) / 6)); }
+}
+/* ===== 魔物の詳しい情報（虫眼鏡）・ブロックの説明の窓：狭い画面で、左の道具ボタンや勇者登場の帯（重なり順60）が窓の上にかぶって項目が読めない → 窓を手前に（情報バー・メニュー・全画面ボタンよりは奥） ===== */
+html body #inspect, html body #blockTip { z-index: 70 !important; }
+html body.ovOn #inspect, html body.ovOn #blockTip { z-index: 55 !important; }
+/* ===== 裏世界：上のバーの中の裏世界の帯（落雷・干ばつ・赤スパ・カード・タイトル）が折り返さずに右へはみ出し、バー右側のボタンの下にもぐって押せなかった（スマホ・iPad横で発生）→ 帯を1段まるごと使い、ボタンは画面幅で折り返す ===== */
+body.ura #topbar { flex-wrap: wrap !important; }
+body.ura #topbar > #uraTop { flex: 1 1 100% !important; flex-wrap: wrap !important; justify-content: flex-start !important; min-width: 0 !important; max-width: 100% !important; }
+
+/* 勇者のセリフ・登場テロップ：画面の下に出すので、長いセリフは2行まで見せる（1行で切れて最後まで読めなかった） */
+#heroTelop .tl-txt { -webkit-line-clamp: 2 !important; line-height: 1.35; text-wrap: balance; }
+/* 広い画面（701px〜・横向き）：勇者のテロップは魔物総合力とお知らせの間（telopPlace が測る）、魔王のセリフはお知らせより左に置く（重なって読めなかった） */
+@media (min-width: 701px), (orientation: landscape) {
+  #heroTelop, body.ura #heroTelop { width: max-content; right: auto !important; transform: translate(-50%, 6px) !important; left: var(--telop-x, 50%) !important; max-width: var(--telop-w, 46vw) !important; bottom: var(--telop-b, calc(var(--dock-h, 90px) + 8px)) !important; }
+  #heroTelop.show, body.ura #heroTelop.show { transform: translate(-50%, 0) !important; }
+  body.fsl #ticker { left: max(8px, min(306px, calc(100vw - 674px))); right: calc(min(290px, 45vw) + 16px); transform: none; max-width: none; align-items: center; bottom: var(--tick-b, calc(var(--dock-h) + var(--hud2-h, 0px) + 10px)); }
+  body.fsl #ticker .say { max-width: 360px; }
+}
+/* フィーバーの札：裏世界の進み具合の帯・応援ゲージの下に出す（重なっていた） */
+#feverHud { top: calc(var(--telop-top, calc(var(--top-h, 40px) + 4px)) + 4px); }
+@media (max-height: 400px) { body:has(#heroTelop.show) #ticker { opacity: 0; } } 
+/* 裏世界：全画面ボタンが進み具合の帯の右端に重なっていたので、帯の下へ */
+body.hasProg:not(.hgWide):not(:has(#title.show)) #fsFab { top: calc(var(--top-h, 40px) + 32px); }
+/* とても背の低い横向き（iPhone SEなど）の元の画面：お知らせは新しい2つまで、フィーバーは絵と残り時間だけ */
+@media (max-height: 400px) {
+  body:not(.hgWide) #logPanel .lg:nth-last-child(n+3) { display: none; }
+  body:not(.hgWide) #feverHud em { display: none; }
+  body:not(.hgWide) #feverHud .fv-wipe { width: 26px; height: 26px; }
+}
+@media (max-width: 700px) and (orientation: portrait) { #logPanel { bottom: calc(var(--dock-h) + 8px + var(--log-up, 0px)); } }
+/* 元のアプリ（羊皮紙の札）：フィーバーの残り時間と魔物の名前が白っぽくて読めなかった → 濃い色に */
+body #feverHud b { color: #8a1f10 !important; font-weight: 800; }
+body #feverHud em small { color: #5a4326 !important; }
+/* ストーリーの難易度：選んだ難易度の中身を1行で */
+#title .st-dd { margin: -2px 0 6px; font-size: 12px; line-height: 1.4; opacity: .85; }
+/* 発熱対策：大きなLIVE窓とフィーバーの札の光は、影を毎コマ描き直さずに「光の板」の濃さだけ変える。枠の虹色は1秒に10コマ */
+#pip.big { animation: none; box-shadow: 0 4px 0 #000, 0 0 14px #ffd84a, 0 0 30px #ff9ad866; }
+#pip.big::after { content: ''; position: absolute; inset: -5px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 28px #fff6a0, 0 0 56px #c070ffaa; opacity: 0; will-change: opacity; animation: glowLayer 1.2s ease-in-out infinite alternate; }
+#pip.big .pip-in { animation: pipShine 1.6s steps(16) infinite; }
+#feverHud span { position: relative; animation: none; }
+#feverHud span::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 10px var(--fc); opacity: 0; will-change: opacity; animation: glowLayer .8s ease-in-out infinite alternate; }
+@keyframes glowLayer { to { opacity: 1; } }
+/* 発熱対策：裏世界の出撃ボタン・大砲の光は、毎コマではなく1秒に5コマで変える */
+.ura-slot.ready, .ura-can.full { animation-timing-function: steps(6, end) !important; }

@@ -142,6 +142,7 @@ function msg(t, kind) {
   const d = document.createElement('div'); d.className = 'lg' + (kind ? ' ' + kind : ''); d.textContent = t; if (d.dataset) d.dataset.t = t;
   box.appendChild(d);
   while (box.children && box.children.length > LOG_MAX) box.removeChild(box.firstChild);
+  ecoComboPlace(); { const tl = document.getElementById('heroTelop'); if (tl && tl.classList && tl.classList.contains('show')) telopPlace(); }   // お知らせが増えて高くなったら、コンボの札と勇者のテロップをすぐ上へ
   setTimeout(() => { if (d.classList) d.classList.add('out'); setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 400); }, LOG_TIME);
 }
 function banner(text, sub, t = 2.5) { G.banner = { text, sub, t }; }
@@ -469,7 +470,7 @@ function chapterReset(ci) {
 // 新章突入の演出（レベルリセット＋進化ポイント配布）
 function chapterResetNotice(ci) {
   const bp = chapterPow(ci), up = ci > 0 ? `（前章${chapterPow(ci - 1)}より50%アップ）` : '';
-  msg(`新章突入！ 強化レベルは初期状態（Lv.1）から。掘りパワー${bp}を追加配布${up}（所持 ${Math.round(G.power)}）。図鑑・実績・解放キャラはそのまま引き継がれます。`);
+  msg(`図鑑・実績・解放キャラは引き継ぎます（掘りパワー 所持 ${Math.round(G.power)}）`);   // 強化レベルと配布の話はすぐ下の🔄のお知らせと同じなので省く
   G.toast = { text: `🔄 新章突入！ レベルリセット＆掘りパワー +${bp} 配布${up}`, t: 3.4 };
   delay(1.2, () => { dmPush('新章突入！レベルリセットでゼロからのスタートだ！', '#ffd84a', 1, 'viewer', true); dmPush('ここからまた成り上がるぞおおお！', '#5aa8ff', 1, 'viewer', true); });
 }
@@ -1154,10 +1155,13 @@ function genEndlessParty(n) {
   return party;
 }
 let nameIdx = rnd(HERO_NAMES.length);
+// 章ごとの勇者の強さ（HERO_BAL）。かんたんでは強くなる分を3割だけ
+function heroBalOf(e, ci, diff) { const m = (HERO_BAL[e] && HERO_BAL[e][ci]) || 1; return diff === 'easy' && m > 1 ? 1 + (m - 1) * 0.3 : m; }
+function heroBal() { return G.mode === 'story' && !G.event ? heroBalOf(EDITION, chapterOf(G.stageIdx), G.diff) : 1; }
 function makeHero(type, rank, pname, p) {
   const S = HERO_TYPES[type];
   const scale = (G.mode === 'endless' ? 1 + 0.12 * (G.wave - 1) : 1 + 0.06 * Math.max(0, chapterOf(G.stageIdx))) * Math.pow(1.5, rank);
-  const eHp = G.mode === 'story' ? ED().hpMul * (G.event ? G.event.hpMul : 1) : 1, eAtk = G.mode === 'story' ? ED().atkMul * (G.event ? G.event.atkMul : 1) : 1;   // 編ごとの勇者の強さ   // 章が進むほど少しずつ強い   // 生還者はランクごとに1.5倍
+  const bal = heroBal(), eHp = G.mode === 'story' ? ED().hpMul * bal * (G.event ? G.event.hpMul : 1) : 1, eAtk = G.mode === 'story' ? ED().atkMul * bal * (G.event ? G.event.atkMul : 1) : 1;   // 編ごとの勇者の強さ   // 章が進むほど少しずつ強い   // 生還者はランクごとに1.5倍
   const w = G.wmod || {};
   if (G.mods.elite && G.mode === 'endless') rank = Math.min(2, rank + 1);            // 究極覚醒の代償：勇者もエリート化
   const bp = S.boss ? progress01() : 0, bHp = S.boss ? BOSS_HP[0] + (BOSS_HP[1] - BOSS_HP[0]) * bp : 1, bAtk = S.boss ? BOSS_ATK[0] + (BOSS_ATK[1] - BOSS_ATK[0]) * bp : 1;
@@ -5689,7 +5693,7 @@ function fzOnSpawn(h, p) {
 }
 // ----- イベントストーリー -----
 const EV_STAR = s => s.includes('極') ? 6 : (s.match(/★/g) || []).length;
-const EV_MUL = [1, 1.0, 1.4, 1.9, 2.6, 3.4, 4.5];
+const EV_MUL = [1, 0.6, 0.62, 0.8, 1.25, 1.8, 2.2];   // ★ごとの勇者HP（2026-12-29：★1から勝てないほどだったので低い★ほど軽く）
 // 防衛戦の勇者の顔ぶれ（ステージの敵特徴に登場するキャラ・職業）
 const EV_WAVES = {
   1:  { waves: 8, gap: 12, party: ['hunter', 'hunter', 'warrior', 'hunter'] },
@@ -5708,16 +5712,16 @@ function startEvent(no) {
   setEdition(0);
   newGame('story', titleDiff); syncSkills();
   const W8 = EV_WAVES[no];
-  G.event = { no, ev, star: st, hpMul: EV_MUL[st], atkMul: 0.8 + st * 0.15, speed: W8.speed || 1, regen: W8.regen || 0, stealth: !!W8.stealth, lsLeft: W8.listenerStream || 0, lsTotal: W8.listenerStream || 0, lsT: 0 };
+  G.event = { no, ev, star: st, hpMul: EV_MUL[st], atkMul: 0.6 + st * 0.14, speed: W8.speed || 1, regen: W8.regen || 0, stealth: !!W8.stealth, lsLeft: W8.listenerStream || 0, lsTotal: W8.listenerStream || 0, lsT: 0 };
   const waves = [];
-  for (let i = 0; i < W8.waves; i++) { const pt = Array.isArray(W8.party[0]) ? W8.party[i % W8.party.length] : W8.party; waves.push({ t: 40 + i * W8.gap, party: pt.slice() }); }
+  for (let i = 0; i < W8.waves; i++) { const pt = Array.isArray(W8.party[0]) ? W8.party[i % W8.party.length] : W8.party; waves.push({ t: 40 + i * Math.round(W8.gap * (1 + (6 - st) * 0.16)), party: pt.slice() }); }   // ★が低いほど隊の間隔をあける（ふつうの腕前で★1も勝てなかった）
   CHAPTERS = [{ name: `イベント ${ev.title}`, map: ['cave', 'water', 'lava', 'abyss', 'maze', 'sky'][no % 6], from: 0, to: 0, sealed: Math.min(6, st), gifts: 6 + st * 3, hint: ev.feature, tactic: '狂乱', stream: false }];
   STAGES = [{ name: ev.title, waves, boss: !!W8.boss, legend: W8.boss ? 's61' : null, stream: [] }];
   for (const g in G.levels) G.levels[g] = 0;              // 本家仕様：イベントの防衛戦もLv1スタート
   G.points = st * 200; G.pickLv = 0; G.shockLv = 0; syncSkills();
   if (W8.cast) G.tacticOverride = 8;
   startChapter(0);
-  G.power += 60 + st * 40;
+  G.power += 120 + st * 50;
   banner(`狂乱・降臨戦【防衛戦・${ev.stars}】`, ev.title, 3.2);
   msg(`イベント：${ev.feature}（クリアで『${ev.unit}』をスカウト！）`);
   evShout(3, true);
@@ -7339,7 +7343,8 @@ function uraProgRender() {
   const n = Math.max(1, B.trail && B.cells.length), pk = B.state === 'dig' ? B.i / n : 1, mo = Math.min(1, (B.fi || 0) / n);
   const stop = (U.stopT || 0) > 0, hold = B.state === 'hold';
   const left = Math.max(0, n - (B.fi || 0)), eta = hold ? 0 : Math.ceil(Math.max((B.cells.length - B.i) * B.step - B.t + MAOU_WALK.delay, (B.arriveAt || 0) - G.stageTime, 0));
-  const txt = G.maou.carried ? '🛡 勇者が魔王を奪取中！' : hold ? (U.cd60 ? `💀 最奥地に到達！ 防衛崩壊まで ${Math.max(0, Math.ceil(U.cd60.t))}秒` : '💀 最奥地に到達！') : stop ? `⚠ 足止め中！ 最奥地まで残り ${left}マス` : `最奥地まで残り ${left}マス（到達まで約${eta}秒）`;
+  const txt = innerWidth < 480 && !G.maou.carried ? (hold ? (U.cd60 ? `💀 最奥地！ 崩壊まで ${Math.max(0, Math.ceil(U.cd60.t))}秒` : '💀 最奥地に到達！') : stop ? `⚠ 足止め中 残り${left}マス` : `最奥地まで ${left}マス・約${eta}秒`)   // 狭い画面では短い文（途中で切れていた）
+    : G.maou.carried ? '🛡 勇者が魔王を奪取中！' : hold ? (U.cd60 ? `💀 最奥地に到達！ 防衛崩壊まで ${Math.max(0, Math.ceil(U.cd60.t))}秒` : '💀 最奥地に到達！') : stop ? `⚠ 足止め中！ 最奥地まで残り ${left}マス` : `最奥地まで残り ${left}マス（到達まで約${eta}秒）`;
   const key = `${(pk * 100).toFixed(1)}|${(mo * 100).toFixed(1)}|${txt}|${stop}|${hold}`;
   if (el._key === key) return;                                // 変化した時だけDOMを書き換える
   el._key = key;
@@ -7881,7 +7886,8 @@ function ecoComboRender() {
 }
 function ecoComboPlace() {
   if (!ecoBox) return;
-  const lp = document.getElementById('logPanel'), h = lp && lp.offsetHeight ? lp.offsetHeight + 6 : 0;
+  const lp = document.getElementById('logPanel'), h = (lp && lp.offsetHeight ? lp.offsetHeight + 6 : 0) + (parseFloat(document.documentElement.style.getPropertyValue('--log-up')) || 0);
+  if (ecoBox._h === h) return; ecoBox._h = h;
   ecoBox.style.setProperty('--lp-h', h + 'px');
 }
 window.__ecoCombo = { check: () => ecoComboCheck(G.cache || { cnt: {} }), force: (k, on = true) => { if (!G.eco) G.eco = { t: 0, off: {} }; G.eco[k] = on; if (on) ecoComboFire(k); ecoComboRender(); }, state: () => ({ ...G.eco }) };
@@ -9286,6 +9292,9 @@ function feverHud() {
     const gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, '#2a2440'); gr.addColorStop(1, '#4a3a28'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; const fr = [0, 1, 0, 3][(G.feverFr = ((G.feverFr || 0) + 1)) % 4]; g.drawImage(charFrame(f.kind, fr), 4, 4, 56, 56); }
   el.classList.toggle('show', parts.length > 0 && !(typeof TT !== 'undefined' && TT.on) && (G.phase === 'play' || G.phase === 'prep'));   // 強化画面などでは隠す
+  // 準備時間の帯・「魔王を設置する場所を…」の帯が出ている間は、その下へ
+  let up = 0; if (G.phase === 'prep') { const pb = document.getElementById('placeBanner'); up = G.prepStage !== 'place' ? 34 : pb && pb.classList.contains('show') ? Math.max(0, Math.round(pb.getBoundingClientRect().bottom - (parseFloat(document.documentElement.style.getPropertyValue('--telop-top')) || 60) + 8)) : 0; }
+  if (el._up !== up) { el._up = up; el.style.marginTop = up + 'px'; }
 }
 { const _ft = specialTick; specialTick = function (dt) {
   _ft(dt);
@@ -11124,13 +11133,26 @@ const subHidden = id => { const S = MONSTERS[id]; return S && S.sub && !dex.has(
       + row('体型', `${T.name}（第${S.sub.form}形態）`) + row('生まれ方', subHintText(dexSel)) + `<p class="dhint">見つけると名前・能力・説明がわかる</p></div>`;
   }; }
 
-// スマホ：下に積み重なっている吹き出し（魔王のセリフ）・ログ・魔物総合力のいちばん上を測り、勇者テロップをその上に置く
-setInterval(() => {
-  if (innerWidth > 700) return;
-  let top = innerHeight;
-  for (const id of ['ticker', 'logPanel', 'hud2']) { const e = document.getElementById(id); if (!e || !e.offsetParent && getComputedStyle(e).position !== 'fixed') continue; const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) continue; const r = e.getBoundingClientRect(); if (r.height > 4 && r.top > innerHeight * 0.45) top = Math.min(top, r.top); }
-  document.documentElement.style.setProperty('--stack-b', Math.round(innerHeight - top + 6) + 'px');
-}, 400);
+// 勇者テロップの置き場所：下に並んでいる吹き出し（魔王のセリフ）・お知らせ・魔物総合力を測って、重ならない所に置く
+//  ・スマホ縦（〜700px）＝いちばん上の、さらに上／それより広い画面・横向き＝魔物総合力とお知らせの間。間が狭ければその上（お知らせより左）
+function telopPlace() {
+  const vis = id => { const e = document.getElementById(id); if (!e) return null; const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) return null; const r = e.getBoundingClientRect(); return r.height > 4 && r.top > innerHeight * 0.45 ? r : null; };
+  const st = document.documentElement.style, W = innerWidth, H = innerHeight, tick = vis('ticker'), hud = vis('hud2');
+  if (W <= 700 && H > W) { const hc = document.getElementById('hud2');
+    // UIサイズ「大」では魔物総合力の札が右のお知らせに届くので、お知らせをその上へずらす
+    let hr = 0; if (hud) for (const e of hc.children) { const r = e.getBoundingClientRect(); if (r.width) hr = Math.max(hr, r.right); }
+    st.setProperty('--log-up', (hud && hr > W - Math.min(290, W * 0.45) - 8 ? Math.round(hud.height) + 6 : 0) + 'px');
+    const log = vis('logPanel'), eco = vis('ecoCombo'); st.setProperty('--stack-b', Math.round(H - Math.min(H, ...[tick, log, hud, eco].filter(Boolean).map(r => r.top)) + 6) + 'px'); return; }
+  st.setProperty('--log-up', '0px');   // 縦→横に回した時、縦用のずらしを残さない
+  const dk0 = parseFloat(st.getPropertyValue('--dock-h')), dock = isNaN(dk0) ? 90 : Math.max(0, dk0), lp = document.getElementById('logPanel'), R = W - Math.min(290, W * 0.45) - 8 - ((lp && parseFloat(getComputedStyle(lp).right)) || 8);   // お知らせの幅はいつも空けておく（出入りのたびに動かないように）
+  let L = 0; if (hud) for (const e of document.getElementById('hud2').children) { const r = e.getBoundingClientRect(); if (r.width) L = Math.max(L, r.right); }
+  const gap = R - L - 16 >= 260, l = gap ? L + 8 : H < 520 ? 92 : 8, tl = document.getElementById('heroTelop');
+  st.setProperty('--telop-x', Math.round((l + R) / 2) + 'px'); st.setProperty('--telop-w', Math.round(Math.min(640, R - l)) + 'px');
+  st.setProperty('--telop-b', Math.round(gap || !hud ? dock + 8 : H - (H > 400 && tick || hud).top + 6) + 'px');
+  // 魔王のセリフ：テロップが2行になって届く時だけ、その上へ
+  st.setProperty('--tick-b', Math.round(Math.max(hud ? H - hud.top + 10 : dock + 10, gap && tl && tl.classList.contains('show') ? dock + 14 + tl.offsetHeight : 0)) + 'px');
+}
+setInterval(telopPlace, 400);
 // メニュー：OFFになっている設定ボタンは灰色の板にして、ONと見分けやすく
 setInterval(() => { const mp = document.getElementById('menuPanel'); if (!mp || !mp.querySelectorAll) return; mp.querySelectorAll('button').forEach(b => b.classList.toggle('isoff', /OFF/.test(b.textContent))); const dq = document.getElementById('dmQuick'); if (dq) dq.classList.toggle('isoff', /OFF/.test(dq.textContent)); }, 400);
 
@@ -11858,7 +11880,7 @@ function ttStoryHTML() {
     <p class="st-pick">👇 下の章から、遊ぶステージ（番号）を選んでください</p>
     <details class="st-reset"><summary>🔄 章が変わるとレベルなどがリセットされます（くわしく）</summary>※新章ではレベル・所持金が初期状態（Lv.1）にリセットされ、新たな環境でのスタートとなります（図鑑・解放キャラは引き継がれます）。同じ章の中では次のステージへ引き継がれ、強化に使う掘りパワーは新章の開始時に前章より50%多く配布されます（第1章+${chapterPow(0)}→第2章+${chapterPow(1)}→第3章+${chapterPow(2)}…）。強化はいつでも「強化リセット」で全額返還できます</details>
     ${editionUnlocked(e) ? `<p class="st-head"><b>${E.name}「${E.title}」</b>：${E.desc}（全${D.stages.length}ステージ／クリア ${cc}/${D.chapters.length}章）</p>
-    <div class="st-diff"><span class="dl">難易度</span>${Object.entries(DIFFICULTIES).map(([id, d]) => `<button class="tdiff ${id === titleDiff ? 'on' : ''}" data-diff="${id}">${d.name}</button>`).join('')}</div>
+    <div class="st-diff"><span class="dl">難易度</span>${Object.entries(DIFFICULTIES).map(([id, d]) => `<button class="tdiff ${id === titleDiff ? 'on' : ''}" data-diff="${id}">${d.name}</button>`).join('')}</div><p class="st-dd">${DIFFICULTIES[titleDiff].desc}</p>
     <div class="st-list">${list}</div>` : `<p class="st-head">🔒 ${EDITIONS[e - 1].name}「${EDITIONS[e - 1].title}」の最終章（第${ED_DATA[e - 1].chapters.length}章）をクリアすると解放されます（オプションの「全編解放（デバッグ）」でも遊べます）。</p>`}`;
 }
 
@@ -12325,7 +12347,8 @@ function chapterThreat(e, ci) {
     let hp = 0, dps = 0, heals = 0;
     const party = [...wv.party]; for (let k = 0; k < (dif.extra || 0); k++) party.push('warrior');
     for (const r of party) { const a = heroAvgFor(r, e, prog); if (!a) continue; hp += a.hp; dps += a.dps; if (a.heal) heals++; }
-    hp *= HERO_HP_MUL * scale * E.hpMul * dif.heroHp * (1 + 0.15 * heals); dps *= scale * E.atkMul * dif.heroAtk;
+    const bal = heroBalOf(e, ci, (G && G.diff) || 'normal');   // 章ごとの強さの表も目安に反映
+    hp *= HERO_HP_MUL * scale * E.hpMul * bal * dif.heroHp * (1 + 0.15 * heals); dps *= scale * E.atkMul * bal * dif.heroAtk;
     best = Math.max(best, hp * dps);
   }
   const out = {};

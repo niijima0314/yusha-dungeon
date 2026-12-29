@@ -505,3 +505,37 @@ body.hgWide:not(.hgPeek) #hgInfo { max-width: calc(100vw - 72px - env(safe-area-
 body.hgWide #fsFab { z-index: 76; top: max(8px, env(safe-area-inset-top)); border-color: rgba(77,255,210,.8); background: rgba(4,26,34,.8); box-shadow: 0 0 10px rgba(77,255,210,.35); }
 body.hgWide #fsFab.on { background: rgba(120,20,40,.88); border-color: #ffb3c4; }
 body.hgWide.hgPeek #fsFab { top: calc(var(--top-h, 40px) + 6px); }
+/* ===== ログイン画面（公開版）：背の低い画面（スマホ横向きなど）で下が切れてボタンに届かない → スクロールできるようにし、低い画面では詰める ===== */
+html body #acctGate { display: flex !important; flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+html body #acctGate .ag-win { margin: auto !important; flex: 0 0 auto; }
+@media (max-height: 480px) {
+  html body #acctGate { padding: 8px !important; }
+  html body #acctGate .ag-win { padding: 12px 18px 10px !important; }
+  html body #acctGate h1 { font-size: 20px !important; }
+  html body #acctGate .ag-sub { margin: 0 0 6px !important; font-size: 11px !important; }
+  html body #acctGate .ag-tabs { margin-bottom: 6px !important; }
+  html body #acctGate .ag-tabs button { padding: 6px 4px !important; }
+  html body #acctGate label { margin: 4px 0 !important; font-size: 12px !important; }
+  html body #acctGate input { padding: 7px 10px !important; margin-top: 2px !important; }
+  html body #acctGate .ag-msg { margin: 2px 0 !important; min-height: 1em !important; }
+  html body #acctGate .ag-go { padding: 9px !important; }
+  html body #acctGate .ag-note { margin-top: 6px !important; font-size: 10px !important; }
+}
+/* ===== 公開版：タイトル左下の「👤名前／ログアウト」札が、狭い画面（幅700px以下）で下のアイコン列（図鑑・実績など）に重なる → アイコン列の真上・右寄せに移す ===== */
+html body #acctBadge span { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 700px) {
+  html body #acctBadge { left: auto !important; right: max(8px, env(safe-area-inset-right)) !important; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 66px) !important; }
+}
+@media (max-width: 389px) {
+  html body #acctBadge { bottom: calc(max(8px, env(safe-area-inset-bottom)) + min(56px, (100vw - 32px) / 6) + 10px) !important; }
+}
+/* ログイン中（札があるとき）は「キャラをタップしてみよう！」の吹き出しを札と重ならない高さへ */
+@media (min-width: 701px) { html body:has(#acctBadge) #title .tt-hint { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 48px) !important; } }
+@media (max-width: 560px) { html body:has(#acctBadge) #title .tt-hint { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 66px + 48px) !important; } }
+@media (max-width: 389px) { html body:has(#acctBadge) #title .tt-hint { bottom: calc(max(8px, env(safe-area-inset-bottom)) + min(56px, (100vw - 32px) / 6) + 10px + 48px) !important; } }
+
+/* 横向きスマホ：お知らせが右端のメニューのつまみ（◀）に重ならないように、少し左へ */
+@media (max-height: 520px) { html body.hgWide #logPanel { right: 30px; } html body.hgWide.fsl #ticker { right: calc(min(290px, 45vw) + 38px); } }
+/* フィーバーの札：ホロは暗い板なので、明るい文字のまま */
+html body #feverHud b { color: #ffd76a !important; text-shadow: 0 0 6px rgba(255,190,60,.5); }
+html body #feverHud em small { color: #cfeee8 !important; }

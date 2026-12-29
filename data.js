@@ -53,8 +53,8 @@ const DIFFICULTIES = {
             power: 1.5, refill: 1.3, hunger: 0.7, heroHp: 0.8, heroAtk: 0.8, heroSpeed: 1, extra: 0, statusRecover: 1, score: 1 },
   normal: { name: 'ふつう', sub: '一人前の破壊神モード', desc: '標準バランス。原作に近い歯ごたえ',
             power: 1, refill: 1, hunger: 1, heroHp: 1, heroAtk: 1, heroSpeed: 1, extra: 0, statusRecover: 1, score: 1 },
-  hard:   { name: '破壊神モード', sub: '激ムズ・上級者向け', desc: '掘パワー0.8倍、勇者パーティが1人増え、移動速度・攻撃力1.3倍、状態異常から早く回復。スコア×1.5',
-            power: 0.8, refill: 1, hunger: 1, heroHp: 1, heroAtk: 1.3, heroSpeed: 1.3, extra: 1, statusRecover: 0.6, score: 1.5 },
+  hard:   { name: '破壊神モード', sub: '激ムズ・上級者向け', desc: '掘パワー0.8倍、勇者パーティが1人増え、HP1.8倍・攻撃力1.8倍・移動速度1.3倍、状態異常から早く回復。スコア×1.5',
+            power: 0.8, refill: 1, hunger: 1, heroHp: 1.8, heroAtk: 1.8, heroSpeed: 1.3, extra: 1, statusRecover: 0.6, score: 1.5 },
 };
 // 全3章・全10ステージ。同じ章の中ではダンジョンを引き継ぎ、新しい章では新しい地形へ引っ越す
 // 全8章（各章の最後のステージをクリアすると次の章が解放される）
@@ -1250,16 +1250,25 @@ const EDITIONS = [
     desc: '地下迷宮で勇者を迎え撃つ。全8章・各章に追加ステージ' },
   { name: '第二編', title: '魔界深淵侵攻編', sub: '魔界の奥へ', color: '#c060ff',
     hpMul: 1.6, atkMul: 1.4, party: 1, tac: 2, sealedAdd: 2, giftsAdd: 4, buryAdd: 2, tierLo: 2, tierHi: 3, boss: [55, 68], gap: 26, upper: 'abyss',
-    desc: '勇者HP×1.35・攻撃×1.25・パーティ+1。深淵変異が出現' },
+    desc: '勇者HP 約1.6倍・攻撃 約1.4倍・パーティ+1。深淵変異が出現' },
   { name: '第三編', title: '神界最終決戦編', sub: '最終決戦', color: '#ffe070',
     hpMul: 2.9, atkMul: 2.1, party: 2, tac: 4, sealedAdd: 4, giftsAdd: 8, buryAdd: 4, tierLo: 3, tierHi: 4, boss: [69, 81], gap: 22, upper: 'holy',
-    desc: '勇者HP×2.4・攻撃×1.8・パーティ+2。神威変異と伝説の勇者' },
+    desc: '勇者HP 約1.9倍・攻撃 約1.4倍・パーティ+2。神威変異と伝説の勇者' },
   { name: '第四編', title: '大配信時代・異世界侵攻編', sub: '配信者勇者の大侵攻', color: '#ff70c0', stream: true,
     hpMul: 3.8, atkMul: 2.3, party: 0, tac: 4, sealedAdd: 4, giftsAdd: 8, buryAdd: 4, tierLo: 3, tierHi: 4, boss: [69, 81], gap: 30, upper: 'holy',
     desc: '配信者勇者61名が登録者数に応じたリスナーを連れて侵攻。応援弾幕と実況民弾幕が対立' },
   { name: '第五編', title: '神魔激突・終焉の生態系', sub: '本編クリア後の高難易度', color: '#ff5030', e5: true,
     hpMul: 4.1, atkMul: 2.45, party: 0, tac: 4, sealedAdd: 4, giftsAdd: 10, buryAdd: 4, tierLo: 3, tierHi: 4, boss: [69, 81], gap: 24, upper: 'abyss',
     desc: '特殊変異・禁断合体・新魔物・対抗ジョブが総出演する高難易度キャンペーン（全3ステージ）' },
+];
+// ----- 章ごとの勇者の強さ（HP・攻撃力の倍率）。自動プレイで勝率を測って、急な壁と手ごたえのない章をならした -----
+//  「かんたん」では1.0を超えた分を3割だけ反映する（heroBal）。イベント・裏世界・栄光の間・エンドレスには効かない
+const HERO_BAL = [
+  [1.05, 1.40, 1.22, 1.35, 1.52, 1.70, 2.00, 1.55],   // 第一編
+  [0.80, 1.35, 1.00, 0.82, 0.74, 1.36, 0.70, 0.82],   // 第二編
+  [0.44, 0.45, 1.50, 0.38, 0.60, 0.50, 0.62, 0.72],   // 第三編
+  [0.95, 0.95, 1.10, 1.20, 1.15, 1.10, 1.05, 1.05],   // 第四編
+  [0.72, 1.00, 0.56],                                  // 第五編
 ];
 // ----- 第五編『神魔激突・終焉の生態系』全3ステージ（1章＝1ステージ） -----
 const E5_DEF = [

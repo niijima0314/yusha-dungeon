@@ -2895,12 +2895,19 @@ const LIGHT_K = 0.35, LIGHT_R = 0.6, LIGHT_MAX_A = 0.22;
 const lightA = new Map();
 function colorAlpha(c) { let a = lightA.get(c); if (a === undefined) { const m = /rgba\([^)]*,\s*([\d.]+)\)/.exec(c); a = m ? +m[1] : 1; lightA.set(c, a); } return a; }
 let vignette = null;
+// 縦長の画面用：四隅へ向かって暗くする楕円のグラデーション（r＝1 が上下左右の辺、1.41 が四隅）
+function edgeDark(g, r0, r1, col) {
+  g.save(); g.translate(cv.lw / 2, cv.lh / 2); g.scale(cv.lw / 2, cv.lh / 2);
+  const gr = g.createRadialGradient(0, 0, r0, 0, 0, r1); gr.addColorStop(0, col.replace(/[\d.]+\)$/, '0)')); gr.addColorStop(1, col);
+  g.fillStyle = gr; g.fillRect(-1, -1, 2, 2); g.restore();
+}
 function getVignette() {
   if (vignette) return vignette;
   vignette = document.createElement('canvas');
   vignette.width = cv.lw; vignette.height = cv.lh;
   const g = vignette.getContext('2d');
-  const mn = Math.min(cv.lw, cv.lh), mx = Math.hypot(cv.lw, cv.lh) / 2;   // 縦長（スマホ）でも内側＜外側になるよう短い辺と対角線で決める
+  if (cv.lw < cv.lh) { edgeDark(g, 0.72, 1.45, 'rgba(0,0,8,0.62)'); return vignette; }   // 縦長：画面の形に合わせた楕円（丸だと上下が暗くなりすぎる）
+  const mn = Math.min(cv.lw, cv.lh), mx = Math.hypot(cv.lw, cv.lh) / 2;
   const gr = g.createRadialGradient(cv.lw / 2, cv.lh / 2, mn * 0.42, cv.lw / 2, cv.lh / 2, Math.max(mn * 0.6, mx));
   gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,8,0.62)');
   g.fillStyle = gr; g.fillRect(0, 0, cv.lw, cv.lh);
@@ -3176,6 +3183,7 @@ function getCrtLayer() {
   for (let y = 0; y < cv.lh; y += 2) g.fillRect(0, y, cv.lw, 1);          // 極薄の走査線
   g.fillStyle = 'rgba(255,255,255,0.025)';
   for (let x = 0; x < cv.lw; x += 3) g.fillRect(x, 0, 1, cv.lh);          // 液晶のごく薄い縦のマス目
+  if (cv.lw < cv.lh * 1.15) { edgeDark(g, 0.95, 1.5, 'rgba(0,0,0,0.45)'); return crtLayer; }   // 縦長では半径が逆転して、画面の真ん中まで45%暗くなっていた
   const gr = g.createRadialGradient(cv.lw / 2, cv.lh / 2, cv.lh * 0.55, cv.lw / 2, cv.lh / 2, cv.lw * 0.6);
   gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.45)');   // 四隅を少し暗く
   g.fillStyle = gr; g.fillRect(0, 0, cv.lw, cv.lh);
@@ -3434,21 +3442,29 @@ function drawWorld(dt) {
   if (typeof motionFront === 'function') motionFront();   // 炎・冷気・闇の粒（光る）   // 火花・光の中を舞うホコリ（暗闇の後＝光って見える）
 
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const p of G.pops) {
-    ctx.font = `bold ${p.huge ? 24 : p.big ? 20 : 13}px monospace`;
-    outlineText(p.text, Math.round(p.x), Math.round(p.y), p.color, p.huge ? 7 : 4);
-  }
+  drawPops();
   drawSays();
   drawStreamWorld(); drawUraWorld();                                    // 第四編：撃破時の名台詞・投げ銭
   drawTacticsTop(vis);
   drawFollowMarker();                                  // 追跡中の勇者のロックオンマーカー                                 // 詠唱ゲージと魔法陣・壁掘り・設置ゲージ
   if (G.comboPop) {
     const c = G.comboPop;
-    ctx.font = 'bold 18px monospace';
-    const tx = c.x * CS + CS / 2, ty = c.y * CS - 6 - (1 - c.t) * 20;
-    outlineText(c.text, tx, ty, '#FFE600');
+    const tx = c.x * CS + CS / 2, ty = c.y * CS - 6 - (1 - c.t) * 20, k = textK();
+    ctx.save(); ctx.translate(Math.round(tx), Math.round(ty)); ctx.scale(k, k); ctx.font = 'bold 18px monospace';
+    outlineText(c.text, 0, 0, '#FFE600'); ctx.restore();
   }
 
+}
+const ZOOM_SHOW = { z: null, t: 0 };
+// 大きな帯の文字：画面の幅に合わせて縮める。補足の文は、小さくなりすぎる時だけ2行に折り返す（スマホで左右が切れていた）
+function fitText(text, x, y, size, minSize) {
+  const max = cv.lw - 20; ctx.font = `bold ${size}px monospace`; let w = ctx.measureText(text).width;
+  const px = Math.min(size, Math.floor(size * max / Math.max(1, w)));
+  if (px >= (minSize || 0) || !minSize) { ctx.font = `bold ${px}px monospace`; ctx.fillText(text, x, y); return 1; }
+  const T = [...String(text)], mid = T.length / 2; let cut = Math.ceil(mid), bd = 1e9;   // 句読点・カッコ・区切りに近い所で折る
+  T.forEach((c, i) => { const p = '！？。、・／】）：'.includes(c) ? i + 1 : '【（'.includes(c) ? i : -1; if (p > 0 && p < T.length && Math.abs(p - mid) < bd && Math.abs(p - mid) < T.length * 0.3) { bd = Math.abs(p - mid); cut = p; } });
+  const L = [T.slice(0, cut).join(''), T.slice(cut).join('')]; ctx.font = `bold ${size}px monospace`; w = Math.max(...L.map(t => ctx.measureText(t).width));
+  const q = Math.max(9, Math.min(size, Math.floor(size * max / Math.max(1, w)))); ctx.font = `bold ${q}px monospace`; ctx.fillText(L[0], x, y - q * 0.62); ctx.fillText(L[1], x, y + q * 0.62); return 2;
 }
 // 画面固定の表示（メイン画面だけ）
 function drawHud(dt) {
@@ -3458,51 +3474,50 @@ function drawHud(dt) {
   if (G.flashT > 0) { ctx.fillStyle = `rgba(255,230,255,${(Math.min(1, G.flashT / 0.35) * 0.35).toFixed(3)})`; ctx.fillRect(0, 0, cv.lw, cv.lh); }   // 禁断合体のカットイン（短いフラッシュ）
   drawRivalMeter();                                    // 第四編：応援 vs 実況民ゲージ
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (speed > 1 || Math.abs(cam.tz - 1) > 0.01) {
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(6, cv.lh - 28, 120, 22); ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 13px monospace';
-    ctx.fillText(`${speed > 1 ? '▶▶x' + speed + ' ' : ''}🔍${Math.round(cam.tz * 100)}%`, 66, cv.lh - 17);
+  // 上の情報バーのすぐ下に出す（前は画面の一番下で、パネルや操作バーの裏に隠れていた）
+  const hy = Math.round(HUD.top + (HUD.progH || 0)) + 8;
+  if (G.phase === 'prep' && G.prepStage !== 'place') {   // 準備時間のカウントダウン（魔王設置ターンの案内は #placeBanner）
+    const k = Math.max(0, G.prepT) / PREP_TIME, low = G.prepT <= 10, blink = Math.sin(animClock * 2) > 0;   // 枠の色だけ（文字は点滅しない）
+    const bw = Math.min(420, cv.lw - 136 * HUD.q), bx = Math.round((cv.lw - bw) / 2);
+    ctx.fillStyle = 'rgba(20,10,40,0.82)'; roundBox(ctx, bx, hy, bw, 30, 8); ctx.fill();
+    ctx.strokeStyle = low && blink ? '#ff6060' : '#ffd76a'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1;
+    ctx.fillStyle = low ? '#ff8080' : '#ffd76a'; ctx.font = `bold ${bw < 280 ? 13 : 15}px monospace`;
+    ctx.fillText(`準備時間：残り ${Math.max(0, G.prepT).toFixed(1)} 秒`, cv.lw / 2, hy + 12);
+    ctx.fillStyle = '#000'; ctx.fillRect(bx + 12, hy + 22, bw - 24, 4);
+    ctx.fillStyle = low ? '#ff5050' : '#ffd040'; ctx.fillRect(bx + 12, hy + 22, Math.round((bw - 24) * k), 4);
   }
-  if (G.phase === 'prep') {
-    const blink = Math.sin(animClock * 2) > 0;   // 背景色だけ（文字は点滅しない）
-    const by = cv.lh - 48;
-    if (G.prepStage === 'place') {   // フェーズ2：魔王設置ターン
-      ctx.fillStyle = `rgba(${Math.round(90 + 30 * Math.sin(animClock * 2))},8,25,0.85)`; ctx.fillRect(cv.lw / 2 - 300, by, 600, 38);
-      ctx.strokeStyle = '#ff6060'; ctx.lineWidth = 2; ctx.strokeRect(cv.lw / 2 - 299, by + 1, 598, 36); ctx.lineWidth = 1;
-      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px monospace';
-      ctx.fillText('魔王設置ターン：掘った通路をクリックして魔王を設置！', cv.lw / 2, by + 19);
-    } else {                         // フェーズ1：準備時間のカウントダウン
-      const k = Math.max(0, G.prepT) / PREP_TIME, low = G.prepT <= 10;
-      ctx.fillStyle = 'rgba(20,10,40,0.82)'; ctx.fillRect(cv.lw / 2 - 270, by, 540, 38);
-      ctx.strokeStyle = low && blink ? '#ff6060' : '#ffd76a'; ctx.strokeRect(cv.lw / 2 - 269.5, by + 0.5, 539, 37);
-      ctx.fillStyle = low ? '#ff8080' : '#ffd76a'; ctx.font = 'bold 17px monospace';
-      ctx.fillText(`準備時間：残り ${Math.max(0, G.prepT).toFixed(1)} 秒`, cv.lw / 2, by + 15);
-      ctx.fillStyle = '#000'; ctx.fillRect(cv.lw / 2 - 250, by + 28, 500, 5);
-      ctx.fillStyle = low ? '#ff5050' : '#ffd040'; ctx.fillRect(cv.lw / 2 - 250, by + 28, Math.round(500 * k), 5);
-    }
+  // 倍率：変えた時だけ1.6秒出して消える（2倍速・3倍速の間は出したまま）
+  if (ZOOM_SHOW.z !== cam.tz) { if (ZOOM_SHOW.z !== null) ZOOM_SHOW.t = 1.6; ZOOM_SHOW.z = cam.tz; } else if (ZOOM_SHOW.t > 0) ZOOM_SHOW.t -= dt || 0;
+  if (speed > 1 || ZOOM_SHOW.t > 0) {
+    const txt = [speed > 1 ? '▶▶x' + speed : '', ZOOM_SHOW.t > 0 ? `🔍${Math.round(cam.tz * 100)}%` : ''].filter(Boolean).join(' '), zy = hy + 38;
+    ctx.font = 'bold 13px monospace'; const tw = ctx.measureText(txt).width + 16;
+    ctx.globalAlpha = speed > 1 ? 1 : Math.min(1, ZOOM_SHOW.t / 0.3); ctx.fillStyle = 'rgba(0,0,0,0.55)'; roundBox(ctx, 8, zy, tw, 22, 6); ctx.fill();
+    ctx.fillStyle = '#ffd76a'; ctx.fillText(txt, 8 + tw / 2, zy + 12); ctx.globalAlpha = 1;
   }
+  drawDanmaku();   // 大きな帯の文字より後ろに流す（帯が読めなくなっていた）
+  // 横向きスマホ（背の低い画面）では、帯を上の情報バーのすぐ下へ（お知らせ・道具ボタンに重なっていた）
+  const low = cv.lh < 520 * HUD.q; ctx.save(); if (low) ctx.translate(0, hy + 32 - 200);
   if (G.warning > 0) {   // WARNING!! 勇者パーティ侵入！
     const k = G.warning, slide = Math.min(1, (2.4 - k) * 5);
     ctx.fillStyle = 'rgba(160,0,0,0.75)'; ctx.fillRect(0, 214, cv.lw, 92);
     ctx.fillStyle = '#ffdd00';
     for (let i = -1; i < 22; i++) { const x = ((i * 48 + animClock * 160) % (cv.lw + 48)) - 48; ctx.fillRect(x, 214, 24, 8); ctx.fillRect(cv.lw - x - 24, 298, 24, 8); }
     if (((animClock * 8) | 0) % 4) {
-      ctx.font = 'bold 46px monospace'; ctx.fillStyle = '#ffffff';
-      ctx.fillText('WARNING!!', cv.lw / 2 + (1 - slide) * 600, 250);
-      ctx.font = 'bold 22px monospace'; ctx.fillStyle = '#ffe060';
-      ctx.fillText(G.mode === 'endless' ? `WAVE ${G.wave} 開始！ 勇者パーティ侵入！` : '勇者パーティ侵入！', cv.lw / 2 - (1 - slide) * 600, 285);
+      ctx.fillStyle = '#ffffff'; fitText('WARNING!!', cv.lw / 2 + (1 - slide) * 600, 250, 46);
+      ctx.fillStyle = '#ffe060'; fitText(G.mode === 'endless' ? `WAVE ${G.wave} 開始！ 勇者パーティ侵入！` : '勇者パーティ侵入！', cv.lw / 2 - (1 - slide) * 600, 285, 22);
     }
   }
   if (G.banner) {
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 200, cv.lw, 110);
-    ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 44px monospace'; ctx.fillText(G.banner.text, cv.lw / 2, 240);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px monospace'; ctx.fillText(G.banner.sub, cv.lw / 2, 285);
+    ctx.fillStyle = '#ffd76a'; fitText(G.banner.text, cv.lw / 2, 238, 44);
+    ctx.fillStyle = '#fff'; if (G.banner.sub) fitText(G.banner.sub, cv.lw / 2, 284, 20, 14);
   }
-  drawDanmaku();
   if (G.phase === 'clear') {
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 210, cv.lw, 100);
-    ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 48px monospace';
-    ctx.fillText(G.mode === 'story' ? (STAGES[G.stageIdx].boss ? 'BOSS CLEAR!' : 'STAGE CLEAR!') : `WAVE ${G.wave} CLEAR!`, cv.lw / 2, 260);
+    ctx.fillStyle = '#ffd76a';
+    fitText(G.mode === 'story' ? (STAGES[G.stageIdx].boss ? 'BOSS CLEAR!' : 'STAGE CLEAR!') : `WAVE ${G.wave} CLEAR!`, cv.lw / 2, 260, 48);
   }
+  ctx.restore();
   if (G.toast && !G.toast.logged) { G.toast.logged = true; msg(G.toast.text, 'hl'); }   // 中央のトーストは廃止 → 右下ログへ（強調色）
   drawCrt();
 }
@@ -3945,7 +3960,7 @@ function telopShow(c) {
   el.className = big ? 'big' : '';
   el.style.color = c.color || '#FFD700';
   el.innerHTML = `<span class="tl-tag">${big ? '⚔ 登場' : '🗡 勇者'}</span><span class="tl-txt">${esc(c.text)}</span>`;
-  void el.offsetWidth; el.classList.add('show');
+  void el.offsetWidth; el.classList.add('show'); if (typeof telopPlace === 'function') telopPlace();
 }
 function telopUpdate(dt) {
   if (TELOP.cur) {
@@ -4279,6 +4294,27 @@ function drawSurfHero(o, s, faceR) {
   }
   ctx.restore();
 }
+// ----- 浮かぶ文字（ダメージ・状態・歴戦個体など） -----
+// 文字の大きさ：拡大しても巨大にならず、縮小しても読めるように、画面の上では倍率の平方根で変わる
+const textK = () => 1 / Math.sqrt(Math.max(0.35, cam.zoom || 1));
+const POP_FADE = 0.22, POP_IN = 0.1, POP_NUM = /^[\d,.\-+!]+$/;
+function drawPops() {
+  const k0 = textK();
+  for (const p of G.pops) {
+    const fs = p.huge ? 24 : p.big ? 20 : 13;
+    if (p.t0 === undefined) {                               // 出た瞬間に1回だけ：同じ場所の言葉と重なるなら上へずらす（数字はそのまま）
+      p.t0 = p.t; p.oy = 0; p.w = p.text.length * fs * (POP_NUM.test(p.text) ? 0.6 : 0.95);
+      if (!POP_NUM.test(p.text)) for (let n = 0; n < 4; n++) {
+        const y = p.y + p.oy, q = G.pops.find(o => o !== p && o.w && o.oy !== undefined && !POP_NUM.test(o.text) && Math.abs(o.x - p.x) < (o.w + p.w) * 0.5 * k0 && Math.abs(o.y + o.oy - y) < fs * 1.1 * k0);
+        if (!q) break; p.oy -= fs * 1.15 * k0;
+      }
+    }
+    const age = p.t0 - p.t, k = k0 * (age < POP_IN ? 0.6 + 0.5 * (age / POP_IN) : age < POP_IN * 2 ? 1.1 - 0.1 * ((age - POP_IN) / POP_IN) : 1);   // ぽんっと出る
+    ctx.save(); if (p.t < POP_FADE) ctx.globalAlpha = Math.max(0, p.t / POP_FADE);                                                          // すっと消える
+    ctx.translate(Math.round(p.x), Math.round(p.y + p.oy)); ctx.scale(k, k); ctx.font = `bold ${fs}px monospace`;
+    outlineText(p.text, 0, 0, p.color, p.huge ? 7 : 4); ctx.restore();
+  }
+}
 // ----- 吹き出し（金文字＋黒縁取り、黒い半透明の角丸ボックス＋金の枠） -----
 const SAY_FONT = 'bold 12px sans-serif', SAY_MAXW = 210;
 function wrapSay(say) {
@@ -4291,20 +4327,32 @@ function wrapSay(say) {
   if (out.length > 4) say.lines[3] = say.lines[3].slice(0, -1) + '…';
   return say.lines;
 }
+// 左の道具ボタンの位置（画面の座標→キャンバスの座標）。吹き出しが出ている間だけ、1秒に1回測る
+const QKR = { t: -1e9, r: null };
+function quickRect() {
+  const now = performance.now(); if (now - QKR.t < 1000) return QKR.r;
+  QKR.t = now; QKR.r = null; const e = $('hgQuick');
+  if (e && e.classList.contains('show')) { const q = e.getBoundingClientRect(); if (q.width > 0) QKR.r = { r: q.right * HUD.q, t: q.top * HUD.q, b: q.bottom * HUD.q }; }
+  return QKR.r;
+}
 function drawSayBox(say, cx, headY) {
   if (!say) return;
   const lines = wrapSay(say);
   ctx.font = SAY_FONT;
-  const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 14, h = lines.length * 15 + 10;
-  let bx = Math.round(cx - w / 2); bx = Math.max(cam.x + 4, Math.min(cam.x + viewW() - w - 4, bx));
-  const by = Math.round(headY - h - 10);
+  const k = textK(), w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 14, h = lines.length * 15 + 10, W2 = w * k, H2 = h * k;   // k：拡大時に巨大にならない大きさ
+  let bx = Math.round(cx - W2 / 2), by = Math.round(headY - H2 - 10 * k);
+  // 画面の左の道具ボタン（ホロの #hgQuick）と高さが重なる時は、ボタンの右へずらす（セリフが隠れない）
+  const qk = quickRect(), vz = viewW() / cv.lw; let lx = cam.x + 4;
+  if (qk && (by + H2 + 7 * k - cam.y) / vz > qk.t && (by - cam.y) / vz < qk.b) lx = cam.x + (qk.r + 6) * vz;
+  bx = Math.max(lx, Math.min(cam.x + viewW() - W2 - 4, bx)); say.box = [bx, by, W2, H2];
+  const tx = Math.max(12, Math.min(w - 12, (cx - bx) / k));          // しっぽは箱の中に収める
   ctx.save();
-  ctx.globalAlpha = Math.min(1, say.t / 0.3);
-  ctx.fillStyle = 'rgba(0,0,0,0.78)'; roundBox(ctx, bx, by, w, h, 6); ctx.fill();
+  ctx.globalAlpha = Math.min(1, say.t / 0.3); ctx.translate(bx, by); ctx.scale(k, k);
+  ctx.fillStyle = 'rgba(0,0,0,0.78)'; roundBox(ctx, 0, 0, w, h, 6); ctx.fill();
   ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(cx - 5, by + h); ctx.lineTo(cx, by + h + 7); ctx.lineTo(cx + 5, by + h); ctx.closePath(); ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(tx - 5, h); ctx.lineTo(tx, h + 7); ctx.lineTo(tx + 5, h); ctx.closePath(); ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fill();
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = '#000000'; ctx.fillStyle = '#FFE600';
-  lines.forEach((l, i) => { const ty = by + 12 + i * 15; ctx.strokeText(l, bx + 7, ty); ctx.fillText(l, bx + 7, ty); });
+  lines.forEach((l, i) => { const ty = 12 + i * 15; ctx.strokeText(l, 7, ty); ctx.fillText(l, 7, ty); });
   ctx.restore();
 }
 function drawSays() {
@@ -4367,8 +4415,13 @@ function pipPlace() {
   // 右下はイベントログ、下は出撃ドックなので、ワイプは上部HUDのすぐ下・右端に置く
   const topPx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 40;
   const utB = document.body.classList.contains('ura') && $('uraTop') ? $('uraTop').getBoundingClientRect().bottom : 0;
-  pip.el.style.left = Math.round(small ? r.left + 8 : r.right - w - 8) + 'px';
-  pip.el.style.top = Math.round(small ? r.top + 8 : Math.max(topPx, utB) + 28) + 'px';
+  // ホロの「画面を広く」では右端にメニューのつまみ（hgDock）があるので、その分だけ左へ（つまみを隠さない）
+  const dk = document.body.classList.contains('hgWide') && $('hgDock'), dkL = dk ? dk.getBoundingClientRect().left : 0, dkPad = dk && dkL > 0 && dkL < innerWidth ? innerWidth - dkL + 4 : 0;
+  pip.el.style.left = Math.round(small ? r.left + 8 : r.right - w - 8 - dkPad) + 'px';
+  // 右上の全画面ボタン（#fsFab）が見えていて横に重なるなら、その下に置く（ボタンを隠さない）
+  let fabB = 0; const fb = $('fsFab');
+  if (fb && getComputedStyle(fb).display !== 'none') { const q = fb.getBoundingClientRect(), L = small ? r.left + 8 : r.right - w - 8 - dkPad; if (q.bottom > 0 && q.left < L + w && q.right > L) fabB = q.bottom + 6; }
+  pip.el.style.top = Math.round(Math.max(small ? r.top + 8 : Math.max(topPx, utB) + 28, fabB)) + 'px';
 }
 function pipUpdate(dt) {
   if (!pip.on) return;

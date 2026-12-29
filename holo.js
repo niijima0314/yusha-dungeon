@@ -67,7 +67,8 @@
     const r = $('tReady'); const hr = !(r && r.offsetParent !== null && getComputedStyle(r).display !== 'none' && !r.disabled); if ($('hgReady').hidden !== hr) $('hgReady').hidden = hr;
     if (!document.body.classList.contains('hgWide')) return;
     const tx = id => ($(id) ? $(id).textContent : '');
-    const html = `<span>${tx('sStage').slice(0, 18)}</span><span>掘パワー <b>${tx('sPower')}</b></span><span class="t">${tx('sTimeL')} ${tx('sTime')}${tx('sTimeU')}</span><span>勇者 <b>${tx('sHero')}</b></span>`; if (info.__h !== html) { info.innerHTML = html; info.__h = html; }   // 変わった時だけ書き換える（描き直しを減らす）
+    let sg = tx('sStage').split('「')[0].trim(); if (sg.length > 26) sg = sg.slice(0, 25) + '…';   // 面の名前だけ省く（前は18文字で切っていて「11/24」が「11/2」になっていた）
+    const html = `<span>${sg}</span><span>掘パワー <b>${tx('sPower')}</b></span><span class="t">${tx('sTimeL')} ${tx('sTime')}${tx('sTimeU')}</span><span>勇者 <b>${tx('sHero')}</b></span>`; if (info.__h !== html) { info.innerHTML = html; info.__h = html; }   // 変わった時だけ書き換える（描き直しを減らす）
   }, 250);
 })();
 
