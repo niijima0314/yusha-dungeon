@@ -34,7 +34,7 @@ const Sound = (() => {
         const d = noiseBuf.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;   // ホワイトノイズ
       }
-      if (ac.state === 'suspended') ac.resume();
+      if (ac.state === 'suspended' && !muted) ac.resume();
       if (!unlocked) {                                          // iOS / iPadOS Safari：最初のタップで無音を1回鳴らして確実にアンロック
         unlocked = true;
         try { const b = ac.createBuffer(1, 1, 22050), src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination); src.start(0); } catch (e) {}
@@ -264,8 +264,9 @@ const Sound = (() => {
   function stopBgm() { if (timer) { clearInterval(timer); timer = null; } }
   function setEco(v) { eco = !!v; }
   function sleep() { sleeping = true; if (timer) { clearInterval(timer); timer = null; sleeping = 'bgm'; } try { if (ac && ac.state === 'running') ac.suspend(); } catch (e) {} }
-  function wake() { const bgm = sleeping === 'bgm'; sleeping = false; try { if (ac && ac.state === 'suspended') ac.resume(); } catch (e) {} if (bgm && ac) { nextTime = ac.currentTime + 0.1; timer = setInterval(schedule, 25); } }
-  function setMuted(m) { muted = m; if (master) master.gain.setValueAtTime(m ? 0 : 0.6, ac.currentTime); }
+  function wake() { const bgm = sleeping === 'bgm'; sleeping = false; try { if (ac && ac.state === 'suspended' && !muted) ac.resume(); } catch (e) {} if (bgm && ac) { nextTime = ac.currentTime + 0.1; timer = setInterval(schedule, 25); } }
+  function setMuted(m) { muted = m; if (master) master.gain.setValueAtTime(m ? 0 : 0.6, ac.currentTime);
+    try { if (ac && !sleeping) { if (m) setTimeout(() => { if (muted && ac.state === 'running') ac.suspend(); }, 80); else if (ac.state === 'suspended') ac.resume(); } } catch (e) {} }   // 電池対策：消音中は音の装置ごと休ませる
   // シーン別BGM：title / battle / pinch（切り替え時は頭から）
   function setScene(sc) {
     if (sc === scene) return; scene = sc;

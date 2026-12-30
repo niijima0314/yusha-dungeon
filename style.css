@@ -355,10 +355,10 @@ body.land #topbar, body.narrow #topbar { min-height: 0; }
   background: radial-gradient(ellipse at 50% 38%, #8a3cff 0%, #4a1a9a 38%, #1e0a44 72%, #0c0420 100%); }
 #title.show { display: block; }
 body.titleOn { overflow: hidden; }
-#title .tt-rays { position: absolute; left: 50%; top: 36%; width: 260vmax; height: 260vmax; margin: -130vmax 0 0 -130vmax; pointer-events: none; opacity: .22;
+#title .tt-rays { position: absolute; left: 50%; top: 36%; width: 130vmax; height: 130vmax; margin: -65vmax 0 0 -65vmax; pointer-events: none; opacity: .22; transform: scale(2);   /* 電池対策：半分の大きさの板を2倍に広げる（面積1/4） */
   background: repeating-conic-gradient(from 0deg, #ffe680 0deg 9deg, transparent 9deg 22.5deg); animation: ttSpin 40s linear infinite; will-change: transform;
   -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 60%); mask-image: radial-gradient(circle, #000 0%, transparent 60%); }
-@keyframes ttSpin { to { transform: rotate(360deg); } }
+@keyframes ttSpin { from { transform: scale(2) rotate(0deg); } to { transform: scale(2) rotate(360deg); } }
 #ttCv { position: absolute; inset: 0; z-index: 1; display: block; }
 #title .tt-ui { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 #title .tt-ui button, #title .tt-ui .tt-track, #title .tt-ui input { pointer-events: auto; }

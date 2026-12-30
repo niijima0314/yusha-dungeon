@@ -3189,11 +3189,14 @@ function getCrtLayer() {
   g.fillStyle = gr; g.fillRect(0, 0, cv.lw, cv.lh);
   return crtLayer;
 }
+const crtFlick = { base: null, list: [] };
 function drawCrt() {
   if (!crtOn) return;
-  ctx.drawImage(getCrtLayer(), 0, 0);
-  ctx.fillStyle = `rgba(255,255,255,${(0.012 + Math.random() * 0.012).toFixed(3)})`;   // わずかなちらつき
-  ctx.fillRect(0, 0, cv.lw, cv.lh);
+  const base = getCrtLayer();
+  if (crtFlick.base !== base) {                        // わずかなちらつき：白さを変えた3枚を先に焼き込んでおき、毎フレーム切り替える（全画面の塗りが1回減る）
+    crtFlick.base = base; crtFlick.list = [0.014, 0.018, 0.022].map((a, i) => { const c = crtFlick.list[i] || document.createElement('canvas'); c.width = base.width; c.height = base.height; const g = c.getContext('2d'); g.drawImage(base, 0, 0); g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(0, 0, c.width, c.height); return c; });
+  }
+  ctx.drawImage(crtFlick.list[(Math.random() * 3) | 0], 0, 0);
 }
 function setCrt(on) {
   crtOn = on; saveJSON('dungeonEcoCRT_v1', on);
@@ -3214,10 +3217,20 @@ function brightPass(g, cvs) {
 }
 function draw(dt) {
   if (!G) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.lw, cv.lh); return; }
-  drawWorld(dt);
-  drawHud(dt);
-  if (pip.on && !(ECO.on && pip.snap)) { renderPip(); pip.snap = true; }   // ワイプ画面（省エネ時はイベント発生瞬間の1コマだけ描いて静止画に）
-  brightPass(ctx, cv);
+  const lift = BK.on && BRIGHT_V > 1.01 && BRIGHT_V <= 2;
+  if (lift) {                                          // 明るさ補正：裏の板に描いて、画面へ「貼る」＋「同じ絵を少し足す」。全画面の覆い焼きと同じ結果で、ずっと軽い
+    if (!BK.wk) { BK.wk = document.createElement('canvas'); BK.wg = scaledCtx(BK.wk.getContext('2d', { alpha: false })); }
+    if (BK.wk.width !== cv.width || BK.wk.height !== cv.height) { BK.wk.width = cv.width; BK.wk.height = cv.height; }
+    ctx = mainCtx = BK.wg;
+  }
+  try { drawWorld(dt); drawHud(dt); }
+  finally { if (lift) ctx = mainCtx = screenCtx; }
+  if (lift) {
+    const g = screenCtx; g.save(); g.resetTransform(); g.globalAlpha = 1; g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'copy'; g.drawImage(BK.wk, 0, 0, cv.width, cv.height, 0, 0, cv.lw, cv.lh);
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 / (1 - Math.round(255 * (1 - 1 / BRIGHT_V)) / 255) - 1; g.drawImage(BK.wk, 0, 0, cv.width, cv.height, 0, 0, cv.lw, cv.lh); g.restore();
+  }
+  if (pip.on && !(ECO.on && pip.snap) && (!pip.snap || (pip.sk = !pip.sk))) { renderPip(); pip.snap = true; }   // ワイプ画面（省エネ時はイベント発生瞬間の1コマだけ描いて静止画に）
+  if (!lift) brightPass(ctx, cv);
 }
 // ----- 発熱対策：止まっている土・岩のマスは8×8マスずつ作り置きし、中身が変わったまとまりだけ描き直す -----
 //  ・時間で動くマス（水気・水脈・魔石・結晶・魔分の紋章・ドラゴン岩・ひび割れ）と通路は、これまで通り毎フレーム描く
@@ -3272,38 +3285,117 @@ function tcDraw(x0, y0, x1, y1) {
 // キャラの位置：拡大している時は、ゲームの1ドットより細かい「画面の1ドット」単位で置く（ゆっくり歩く時のカクつきを減らす）
 let SNZ = 1;
 const snapPx = v => Math.round(v * SNZ) / SNZ;
-// ワールド（地上・ブロック・キャラ・光）：メイン画面とワイプ画面の共通部分
-function drawWorld(dt) {
-  if (!BLK.ready) buildBlocks();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, RV.w, RV.h);
-  const z = cam.zoom;
-  // 画面揺れ
-  let sx = 0, sy = 0;
-  if (G.shake) {
-    const k = G.shake.t / G.shake.T;
-    sx = Math.round((Math.random() * 2 - 1) * G.shake.mag * k); sy = Math.round((Math.random() * 2 - 1) * G.shake.mag * k);
+// =====================================================================
+//  電池・発熱対策（2026-12-30）：見た目となめらかさはそのままで、描く量を減らす
+//   ① groundDraw：土・岩・床・縁・汚れを1マスずつ作り置きし、変わったマスと新しく見えたマスだけ描く（カメラが動いても使い回す）
+//      時間で動くマス（水気・魔石・水脈・粘液など）は1秒15回だけ描き直す
+//   ② worldBack：カメラが止まっている間、背面の全部を1秒30回だけ作り、間のフレームは貼るだけ。キャラクター・弾・弾幕は毎フレーム描く
+// =====================================================================
+let mainCtx = ctx;                                     // 本画面の描き先（明るさ補正がある時は裏の板）
+const screenCtx = ctx;
+const BK = { on: true, fr: 0, key: '', valid: false, cv: null, g: null, main: null, pip: null, inS2: false, budget: 170, ANIM: 0.06,
+  pick() { return !BK.on ? null : ctx === mainCtx || ctx === BK.g ? (BK.main = BK.main || groundNew()) : pip.ctx && ctx === pip.ctx ? (BK.pip = BK.pip || groundNew()) : null; } };
+function jaCtx(g) { try { g.canvas.lang = 'ja'; if ('lang' in g) g.lang = 'ja'; } catch (e) {} return g; }   // 画面に付けていない板にも日本語の書体を使わせる
+function scaledCtx(g) {                                 // 本画面と同じ座標（RS.s倍）で描ける裏の板
+  jaCtx(g);
+  const st = g.setTransform.bind(g); g.setTransform = function (a, b, c, d, e, f) { if (typeof a === 'object') return st(a); const s = RS.s; return st(a * s, b * s, c * s, d * s, e * s, f * s); }; g.resetTransform = function () { return g.setTransform(1, 0, 0, 1, 0, 0); }; return g;
+}
+function groundNew() { return { cv: document.createElement('canvas'), g: null, key: '', nx: 0, ny: 0, id: null, sig: null, at: null }; }
+let wetBase = null;                                    // 深い場所のもともとの湿り（場所だけで決まるので1回だけ計算）
+function wetBit(x, y) {
+  if (!wetBase || wetBase.length !== W * H) { wetBase = new Uint8Array(W * H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) wetBase[j * W + i] = (j / H) > 0.55 && hsh(i, j, 61) < 0.3 ? 1 : 0; }
+  if (wetBase[y * W + x]) return 1; const q = G.wq; if (!q) return 0;
+  return q[y][x] > 0 || (x + 1 < W && q[y][x + 1] > 0) || (x > 0 && q[y][x - 1] > 0) || (y + 1 < H && q[y + 1][x] > 0) || (y > 0 && q[y - 1][x] > 0) ? 1 : 0;
+}
+let gkAnim = false;                                    // groundSig が「時間で動くマス」と判断したか
+const gkOpen = (x, y) => x >= 0 && y >= 0 && x < W && y < H && G.map[y][x].t === 'path' ? 1 : 0;
+const gkFloorN = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return 0; const t = G.map[y][x], k = t.t; return k === 'path' || k === 'magma' ? 0 : k === 'crack' ? (t.crackSeen ? 2 : 3) : k === 'soil' ? (t.src ? 4 : 1) : 2; };
+function groundSig(x, y) {
+  const t = G.map[y][x], wet = wetBit(x, y); gkAnim = false;
+  if (t.t === 'path') {                                // 床：まわりの壁の影・汚れ
+    if (t.trap === 'swamp' || G.slime[y][x] > 0 || (wet && hsh(x, y, 79) < 0.5)) gkAnim = true;
+    return 1 + wet * 2 + gkFloorN(x, y - 1) * 4 + (gkFloorN(x - 1, y) ? 32 : 0) + (gkFloorN(x + 1, y) ? 64 : 0) + (gkFloorN(x, y + 1) ? 128 : 0) + (gkFloorN(x - 1, y - 1) ? 256 : 0) + (y + 1 < H && G.map[y + 1][x].src ? 512 : 0) + (t.trap ? 1024 : 0);
   }
-  const ox = Math.round(cam.x * z) - sx, oy = Math.round(cam.y * z) - sy;
-  ctx.setTransform(z, 0, 0, z, -ox, -oy);
-  SNZ = Math.max(1, z * (typeof RS !== 'undefined' && RS.s ? RS.s : 1));   // 1ゲームドットが画面の何ドットか（キャラの位置をこの細かさで置く）
-  ctx.imageSmoothingEnabled = false;
-  // ----- カリング：カメラに映る範囲だけ描く -----
-  const x0 = Math.max(0, Math.floor(cam.x / CS) - 2), y0 = Math.max(0, Math.floor(cam.y / CS) - 2);   // カリング：可視範囲±2マス
-  const x1 = Math.min(W - 1, Math.ceil((cam.x + viewW()) / CS) + 1), y1 = Math.min(H - 1, Math.ceil((cam.y + viewH()) / CS) + 1);
-  const vis = o => o.x >= x0 && o.x <= x1 && o.y >= y0 && o.y <= y1;
+  const c = tcSig(t); if (!c) gkAnim = true;
+  return (2 + wet * 4 + gkOpen(x, y - 1) * 8 + gkOpen(x, y + 1) * 16 + gkOpen(x - 1, y) * 32 + gkOpen(x + 1, y) * 64 + (y + 1 < H && G.map[y + 1][x].src ? 128 : 0)) + c * 256 + (c ? 0 : (t.t.charCodeAt(0) & 15) * 65536 * 16);
+}
+function groundCell(C, x, y, k, cs, a) {               // 1マスを作り直す（土・床 → 縁 → 汚れ の順。隣からはみ出す水脈の結晶も重ねる）
+  const g = C.g, sx = (x % C.nx) * cs, sy = (y % C.ny) * cs, t = G.map[y][x], up = y + 1 < H && G.map[y + 1][x].src, clip = up || t.src || t.bury === 'sealed';
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  if (clip) { g.save(); g.beginPath(); g.rect(sx, sy, cs, cs); g.clip(); }
+  g.fillStyle = '#000'; g.fillRect(sx, sy, cs, cs);
+  g.setTransform(a, 0, 0, a, sx - x * cs, sy - y * cs); g.imageSmoothingEnabled = false;
+  drawTile(x, y); if (up) drawTile(x, y + 1);
+  if (t.t !== 'path') drawEdges(x, y, t.t === 'soil' ? 'soil' : 'rock');
+  if (y >= 1 && C.dark) grimeCell(x, y);
+  if (clip) g.restore();
+}
+function groundDraw(C) {
+  if (!C || !DIO.on || !ctx.getTransform) return false;
+  const T = ctx.getTransform(), cs = CS * T.a, tx = T.e, ty = T.f;
+  if (Math.abs(cs - Math.round(cs)) > 1e-6 || Math.abs(tx - Math.round(tx)) > 1e-3 || Math.abs(ty - Math.round(ty)) > 1e-3) return false;   // 1マスが画面の整数ドットでない時（拡大の途中）は使わない
+  const vw = ctx.canvas.width, vh = ctx.canvas.height, c = Math.round(cs), ox = -Math.round(tx), oy = -Math.round(ty);
+  const ax = Math.max(0, Math.floor(ox / c)), ay = Math.max(0, Math.floor(oy / c)), bx = Math.min(W - 1, Math.floor((ox + vw - 1) / c)), by = Math.min(H - 1, Math.floor((oy + vh - 1) / c));
+  if (bx < ax || by < ay) return true;
+  const dark = darkActive(), nx = Math.ceil(vw / c) + 1, ny = Math.ceil(vh / c) + 1, key = c + ',' + nx + ',' + ny + ',' + dark;
+  if (C.key !== key) {
+    const cw = Math.max(C.cv.width, nx * c), ch = Math.max(C.cv.height, ny * c);
+    if (!C.g || C.cv.width !== cw || C.cv.height !== ch) { C.cv.width = cw; C.cv.height = ch; C.g = C.g || C.cv.getContext('2d'); }
+    C.key = key; C.nx = nx; C.ny = ny; C.dark = dark; C.id = new Int32Array(nx * ny).fill(-1); C.sig = new Int32Array(nx * ny); C.at = new Float64Array(nx * ny); if (dark) grimeBuild();
+  }
+  const now = animClock, saved = ctx; let n = 0, left = 0;
+  try {
+    ctx = C.g;
+    for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) {
+      const i = (y % ny) * nx + x % nx, id = y * W + x, sg = groundSig(x, y), an = gkAnim, miss = C.id[i] !== id || C.sig[i] !== sg;
+      if (!miss && !(an && (now - C.at[i] >= BK.ANIM || now < C.at[i]))) continue;
+      if (miss && n >= BK.budget) { left++; continue; }
+      groundCell(C, x, y, i, c, T.a); n++; C.id[i] = id; C.sig[i] = sg; C.at[i] = miss ? now - ((x * 7 + y * 13) % 5) * 0.012 : now;   // 動くマスの描き直しは、マスごとに時間をずらして1フレームに集めない
+    }
+  } finally { ctx = saved; }
+  BK.cells = n; if (left) return false;                // 一度に作り直す量が多い時（倍率を変えた直後など）は、作りながら数フレームだけこれまで通りに描く
+  for (let y = ay; y <= by;) {                          // 端で折り返して使い回す板なので、最大4つに分けて貼る
+    const ye = Math.min(by, y + ny - 1 - y % ny);
+    for (let x = ax; x <= bx;) { const xe = Math.min(bx, x + nx - 1 - x % nx), w = xe - x + 1, h = ye - y + 1; ctx.drawImage(C.cv, (x % nx) * c, (y % ny) * c, w * c, h * c, x * CS, y * CS, w * CS, h * CS); x = xe + 1; }
+    y = ye + 1;
+  }
+  return true;
+}
+function backSurfBusy() { return surfaceVisible() && ((G.walkers && G.walkers.length > 0) || G.parties.some(p => p.members.some(h => h.surf && h.surf.ph !== 'gate' && h.surf.ph !== 'gone'))); }   // 地上を勇者が歩いている間は毎フレーム
+function worldBack(x0, y0, x1, y1, vis, z, ox, oy) {
+  const black = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, RV.w, RV.h); ctx.setTransform(z, 0, 0, z, -ox, -oy); };
+  if (ctx !== mainCtx) { drawBack(x0, y0, x1, y1, vis); return; }
+  if (!BK.on) { black(); drawBack(x0, y0, x1, y1, vis); return; }
+  const key = ox + ',' + oy + ',' + z + ',' + cv.width + ',' + cv.height + ',' + RS.s + ',' + G.phase + ',' + G.stageIdx, still = key === BK.key && !backSurfBusy();
+  BK.key = key;
+  if (!still) { BK.valid = false; black(); drawBack(x0, y0, x1, y1, vis); return; }
+  if (!BK.valid || (BK.fr ^= 1)) {
+    if (!BK.cv) { BK.cv = document.createElement('canvas'); BK.g = scaledCtx(BK.cv.getContext('2d', { alpha: false })); }
+    if (BK.cv.width !== cv.width || BK.cv.height !== cv.height) { BK.cv.width = cv.width; BK.cv.height = cv.height; }
+    if (!BK.valid) BK.fr = 0;
+    const saved = ctx;
+    try {
+      ctx = BK.g; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, RV.w, RV.h); ctx.setTransform(z, 0, 0, z, -ox, -oy); drawBack(x0, y0, x1, y1, vis);
+    } finally { ctx = saved; }
+    BK.valid = true;
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.drawImage(BK.cv, 0, 0, cv.width, cv.height, 0, 0, RV.w, RV.h); ctx.setTransform(z, 0, 0, z, -ox, -oy);
+}
+function drawBack(x0, y0, x1, y1, vis) {
   // 奥の地層は1行ずつ帯でまとめて塗り（通路が1マスもない行は省略）、その上に土・岩のブロックを重ねる
   drawSurface();                                       // 地上エリア（画面外なら何もしない）
-  syncBgPatterns();
-  for (let y = y0; y <= y1; y++) {
-    let a = -1, b = -1;
-    for (let x = x0; x <= x1; x++) if (G.map[y][x].t === 'path') { if (a < 0) a = x; b = x; }
-    if (a >= 0) bgRect(a * CS, y * CS, (b - a + 1) * CS, CS);
+  if (!groundDraw(BK.pick())) {                         // 変わったマスだけ描き直す作り置き。使えない時（拡大の途中など）は、これまで通り全部描く
+    if (!DIO.on) syncBgPatterns();
+    if (!DIO.on) for (let y = y0; y <= y1; y++) {       // ジオラマ質感の床は不透明なので、奥の地層は見えない＝描かない
+      let a = -1, b = -1;
+      for (let x = x0; x <= x1; x++) if (G.map[y][x].t === 'path') { if (a < 0) a = x; b = x; }
+      if (a >= 0) bgRect(a * CS, y * CS, (b - a + 1) * CS, CS);
+    }
+    if (!tcDraw(x0, y0, x1, y1)) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) drawTile(x, y);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = tile(x, y).t; if (k !== 'path') drawEdges(x, y, k === 'soil' ? 'soil' : 'rock'); }
+    if (typeof drawGrime === 'function') drawGrime(x0, y0, x1, y1);   // ひび割れ・苔・湿り
   }
-  if (!tcDraw(x0, y0, x1, y1)) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) drawTile(x, y);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = tile(x, y).t; if (k !== 'path') drawEdges(x, y, k === 'soil' ? 'soil' : 'rock'); }
-  if (typeof drawGrime === 'function') drawGrime(x0, y0, x1, y1);   // ひび割れ・苔・湿り
   waterVisTick();
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) drawWater(x, y);
   drawVaporDrops(vis);                                 // 水循環：上昇する蒸気・天井から落ちる水滴
@@ -3319,10 +3411,12 @@ function drawWorld(dt) {
   if (G.maou.placed) {
     const th = maouHome();
     ctx.fillStyle = '#c02020';
+    ctx.beginPath();
     for (let i = 0; i < CS; i += 4) {
-      ctx.fillRect(th.x * CS + i, th.y * CS, 2, 2); ctx.fillRect(th.x * CS + i, th.y * CS + CS - 2, 2, 2);
-      ctx.fillRect(th.x * CS, th.y * CS + i, 2, 2); ctx.fillRect(th.x * CS + CS - 2, th.y * CS + i, 2, 2);
+      ctx.rect(th.x * CS + i, th.y * CS, 2, 2); ctx.rect(th.x * CS + i, th.y * CS + CS - 2, 2, 2);
+      if (i > 0 && i < CS - 2) { ctx.rect(th.x * CS, th.y * CS + i, 2, 2); ctx.rect(th.x * CS + CS - 2, th.y * CS + i, 2, 2); }
     }
+    ctx.fill();
   }
   if (G.nests) for (const k of G.nests) { const x = k % W, y = (k / W) | 0; if (vis({ x, y })) put('nest', x * CS, y * CS + 4); }   // トカゲの巣（ワラと骨）
   drawTacticsFloor(vis);                               // セーブクリスタル・光の精霊
@@ -3373,6 +3467,31 @@ function drawWorld(dt) {
   ctx.fillStyle = DIO.on ? 'rgba(20,10,30,0.16)' : 'rgba(6,2,18,0.40)';   // ジオラマ質感は明るいジオラマ風に（暗がりを薄く）
   ctx.fillRect(x0 * CS, y0 * CS, (x1 - x0 + 1) * CS, (y1 - y0 + 1) * CS);
   drawLights(x0, y0, x1, y1, vis);
+}
+// ワールド（地上・ブロック・キャラ・光）：メイン画面とワイプ画面の共通部分
+function drawWorld(dt) {
+  if (!BLK.ready) buildBlocks();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  const z = cam.zoom;
+  // 画面揺れ
+  let sx = 0, sy = 0;
+  if (G.shake) {
+    const k = G.shake.t / G.shake.T;
+    sx = Math.round((Math.random() * 2 - 1) * G.shake.mag * k); sy = Math.round((Math.random() * 2 - 1) * G.shake.mag * k);
+  }
+  const dq = ctx === mainCtx && RS.s > 1 ? RS.s : 1;   // 高画質の時は、実際のドットの細かさでカメラを合わせる（ずれるとにじむ・作り置きが使えない）
+  const ox = Math.round(cam.x * z * dq) / dq - sx, oy = Math.round(cam.y * z * dq) / dq - sy;
+  ctx.setTransform(z, 0, 0, z, -ox, -oy);
+  SNZ = Math.max(1, z * (typeof RS !== 'undefined' && RS.s ? RS.s : 1));   // 1ゲームドットが画面の何ドットか（キャラの位置をこの細かさで置く）
+  ctx.imageSmoothingEnabled = false;
+  // ----- カリング：カメラに映る範囲だけ描く -----
+  const x0 = Math.max(0, Math.floor(cam.x / CS) - 2), y0 = Math.max(0, Math.floor(cam.y / CS) - 2);   // カリング：可視範囲±2マス
+  const x1 = Math.min(W - 1, Math.ceil((cam.x + viewW()) / CS) + 1), y1 = Math.min(H - 1, Math.ceil((cam.y + viewH()) / CS) + 1);
+  const vis = o => o.x >= x0 && o.x <= x1 && o.y >= y0 && o.y <= y1;
+  if (ctx !== mainCtx) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, RV.w, RV.h); ctx.setTransform(z, 0, 0, z, -ox, -oy); }
+  // 背面（地上・土・床・水・光：キャラクターより後ろの全部）。カメラが止まっている間は1フレームおきに作り直し、間のフレームは貼るだけ
+  worldBack(x0, y0, x1, y1, vis, z, ox, oy);
   if (typeof drawWaveCells === 'function') drawWaveCells(vis);   // 大技の通路伝播エフェクト（1マス単位・キャラの背面）
   // キャラクターは奥（上）から手前（下）の順に描いて重なりを自然にする
   const chars = [];
@@ -4227,11 +4346,32 @@ function buildClouds() {
 }
 // ----- 毎フレーム：地上（画面に入っている時だけ） -----
 function surfaceVisible() { return cam.y < 0; }
+const fitCache = {};
+// 小さな絵（影・★◆の印）を今の倍率で1枚に描いておき、等倍で貼る。(x,y)が中心、rx・ryは余白込みの半分の大きさ
+const stampC = new Map(); let stampK = 0;
+function stamp(key, x, y, rx, ry, paint, snap) {   // snap：画面の点にぴったり合わせる（文字の印をぼかさない）
+  if (!ctx.getTransform) return false;
+  const T = ctx.getTransform(), k = T.a; if (T.b || T.c || k !== T.d || !(k > 0.2 && k < 12)) return false;
+  if (stampK !== k && stampC.size > 160) stampC.clear(); stampK = k;
+  const id = key + '@' + k.toFixed(3); let c = stampC.get(id);
+  if (!c) { if (stampC.size > 400) stampC.clear();
+    const hw = Math.ceil(rx * k) + 1, hh = Math.ceil(ry * k) + 1; c = newCv(hw * 2, hh * 2); const g = jaCtx(c.getContext('2d')); g.setTransform(k, 0, 0, k, hw, hh); paint(g); c.hw = hw / k; c.hh = hh / k; stampC.set(id, c); }
+  if (snap) { x = (Math.round(x * k + T.e) - T.e) / k; y = (Math.round(y * k + T.f) - T.f) / k; }
+  const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = !snap; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(c, x - c.hw, y - c.hh, c.hw * 2, c.hh * 2); ctx.imageSmoothingEnabled = sm; return true;
+}
+function fitImg(name, im, x, y, w, h) {                // 大きな絵を今の倍率に縮めて取っておき、等倍で貼る（なめらかな縮小を毎コマやり直さない）
+  if (!BK.on || (ctx !== mainCtx && ctx !== BK.g) || !ctx.getTransform) return false;
+  const T = ctx.getTransform(), dw = w * T.a, dh = h * T.d, dx = x * T.a + T.e, dy = y * T.d + T.f, it = v => Math.abs(v - Math.round(v)) < 1e-3;
+  if (!it(dw) || !it(dh) || !it(dx) || !it(dy) || dw * dh > 3e6) return false;
+  let c = fitCache[name]; if (!c) c = fitCache[name] = { cv: newCv(1, 1), k: '' }; const k = Math.round(dw) + 'x' + Math.round(dh);
+  if (c.k !== k) { c.k = k; c.cv.width = Math.round(dw); c.cv.height = Math.round(dh); const g = c.cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.cv.width, c.cv.height); }
+  const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(c.cv, x, y, w, h); ctx.imageSmoothingEnabled = sm; return true;
+}
 function drawSurface() {
   if (!surfaceVisible()) return;
   if (!skyCache) { skyCache = buildSkyCache(); cloudCache = buildClouds(); }
   const top = skyTop(), WW = W * CS;
-  { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(skyCache, 0, top, WW, SKY_ROWS * CS); ctx.imageSmoothingEnabled = sm; }
+  if (!fitImg('sky', skyCache, 0, top, WW, SKY_ROWS * CS)) { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(skyCache, 0, top, WW, SKY_ROWS * CS); ctx.imageSmoothingEnabled = sm; }
   if (!ECO.on) drawWeatherSky(top);                     // 天候（雨・日照り・赤い月）／省エネ時は省略
   // 流れる雲（省エネ時は止める）
   const clouds = [[0, 6, 7], [1, 1, 11], [2, 14, 5], [0, 20, 9], [1, 9, 6], [2, 3, 13]];
@@ -4241,7 +4381,7 @@ function drawSurface() {
     { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.drawImage(im, x, top + dy * SKY_DOT, w, (im.dh || im.height) * SKY_DOT); ctx.imageSmoothingEnabled = sm; }
   });
   if (!castleCache) castleCache = buildCastleHD();
-  { const sm = ctx.imageSmoothingEnabled, q = ctx.imageSmoothingQuality; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  if (!fitImg('castle', castleCache, (CASTLE_GATE_X * 16 - 64) * SKY_DOT, top, 128 * SKY_DOT, 64 * SKY_DOT)) { const sm = ctx.imageSmoothingEnabled, q = ctx.imageSmoothingQuality; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(castleCache, (CASTLE_GATE_X * 16 - 64) * SKY_DOT, top, 128 * SKY_DOT, 64 * SKY_DOT); ctx.imageSmoothingEnabled = sm; ctx.imageSmoothingQuality = q; }   // 写実的なお城
   // はためく旗（左右の塔）
   const gx = CASTLE_GATE_X * 16;
@@ -5668,8 +5808,10 @@ const wetNear = (x, y) => { const q = G.wq; if (!q) return false; for (const [a,
 function drawGrime(x0, y0, x1, y1) {
   if (!darkActive()) return;
   grimeBuild();
-  for (let y = Math.max(1, y0); y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const t = tile(x, y), v = (hsh(x, y, 77) * 8) | 0;
+  for (let y = Math.max(1, y0); y <= y1; y++) for (let x = x0; x <= x1; x++) grimeCell(x, y);
+}
+function grimeCell(x, y) {
+  { const t = tile(x, y), v = (hsh(x, y, 77) * 8) | 0;
     if (t.t === 'path') { const wet = wetNear(x, y); ctx.drawImage((wet ? GRIME.floorWet : GRIME.floor)[v], x * CS, y * CS);
       if (wet && hsh(x, y, 79) < 0.5) { ctx.fillStyle = `rgba(200,230,255,${(0.10 + 0.08 * Math.sin(animClock * 2.2 + x * 1.3 + y)).toFixed(3)})`; ctx.fillRect(x * CS + 8 + (hsh(x, y, 80) * 10 | 0), y * CS + 20, 6, 2); } }
     else if (t.t === 'soil' || t.t === 'rock') { if (hsh(x, y, 78) < 0.55) ctx.drawImage((wetNear(x, y) ? GRIME.wallWet : GRIME.wall)[v], x * CS, y * CS); }
@@ -5705,28 +5847,34 @@ function makeStamp() {
   gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.35, 'rgba(0,0,0,0.85)'); gr.addColorStop(0.7, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return s;
 }
+let dkPip = [null, null], dkBig = null, dkBigG = null;
 function drawDarkness(x0, y0, x1, y1, vis) {
   if (!darkActive() || !ctx.getTransform) return;
   const T = ctx.getTransform(), S = DARK.k;
-  const w = Math.ceil(cv.width / S), h = Math.ceil(cv.height / S);
-  if (!dkCv) { dkCv = newCv(w, h); dkG = dkCv.getContext('2d'); lightStamp = makeStamp(); }
+  const pad = ctx === mainCtx ? 10 : 0, w = Math.ceil(cv.width / S) + pad * 2, h = Math.ceil(cv.height / S) + pad * 2;   // pad：カメラが動いた分だけずらして使い回すための余白
+  const own = ctx === mainCtx; if (!own) { const t = [dkCv, dkG]; dkCv = dkPip[0]; dkG = dkPip[1]; dkPip = t; }   // ワイプ画面は別の板に作る（本画面の板を壊さない）
+  const keepK = own ? null : [DARK.tk, DARK.te, DARK.tf, DARK.fr];
+  if (!dkCv) { dkCv = newCv(w, h); dkG = dkCv.getContext('2d'); lightStamp = lightStamp || makeStamp(); }
   if (dkCv.width !== w || dkCv.height !== h) { dkCv.width = w; dkCv.height = h; }
   const g = dkG;
-  // 闇の形は1フレームおきに作り直す（カメラが動いた時は毎フレーム）。光の揺らぎは30回/秒でも十分なめらか
-  const tk = T.a + ',' + T.d + ',' + Math.round(T.e) + ',' + Math.round(T.f) + ',' + w + ',' + h;
+  const tk = T.a + ',' + T.d + ',' + w + ',' + h + ',' + pad, lim = (pad - 2) * S, near = pad ? Math.abs(T.e - DARK.te) < lim && Math.abs(T.f - DARK.tf) < lim : Math.round(T.e) === Math.round(DARK.te) && Math.round(T.f) === Math.round(DARK.tf);
   DARK.fr = (DARK.fr || 0) + 1;
-  if (!(DARK.fr % 2 && DARK.tk === tk)) {
-  DARK.tk = tk;
+  if (ctx !== mainCtx || !(DARK.fr < ((G.projectiles || []).length ? 2 : 4) && DARK.tk === tk && near)) {   // 光はもともとぼやけているので1秒15回で十分なめらか（飛び道具が光る間は30回。カメラが動いた分はずらして貼る）
+  DARK.fr = 0;
+  DARK.tk = tk; DARK.te = T.e; DARK.tf = T.f; if (own) DARK.up = true;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, h);
   g.fillStyle = `rgba(3,2,8,${DARK.base})`; g.fillRect(0, 0, w, h);
-  g.setTransform(T.a / S, T.b / S, T.c / S, T.d / S, T.e / S, T.f / S);
+  g.setTransform(T.a / S, T.b / S, T.c / S, T.d / S, T.e / S + pad, T.f / S + pad);
   g.globalCompositeOperation = 'destination-out';
   // 地上は明るいまま、地下へ入るほど暗く
   const wx0 = (x0 - 4) * CS, ww = (x1 - x0 + 9) * CS;
   g.fillStyle = '#000'; g.fillRect(wx0, -CS * 60, ww, CS * 61);
   const gr = g.createLinearGradient(0, CS, 0, CS * 3.5); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(wx0, CS, ww, CS * 2.5);
-  const hole = (x, y, r, a) => { r *= DARK.reach; g.globalAlpha = Math.max(0, Math.min(1, a)); g.drawImage(lightStamp, x - r, y - r, r * 2, r * 2); };
+  const ga = T.a / S, ge = T.e / S + pad, gf = T.f / S + pad;
+  const hole = (x, y, r, a) => { r *= DARK.reach; g.globalAlpha = Math.max(0, Math.min(1, a)); if (!own || !BK.on) { g.drawImage(lightStamp, x - r, y - r, r * 2, r * 2); return; }
+    const im = holeAt(r * ga), R = im.width / 2; holes.push(im, Math.round(x * ga + ge) - R, Math.round(y * ga + gf) - R, g.globalAlpha); };   // 大きさごとに焼いた光を等倍で重ねる（引き伸ばしながら重ねるより10倍以上軽い）
+  const holes = []; if (own) trimSizes(holeSizes, 60);
   // 通路はうっすら見える（自分の掘った道筋は分かるように）
   g.globalAlpha = DARK.pathAmb; g.fillStyle = '#000';
   for (let y = Math.max(1, y0); y <= y1; y++) { let a = -1; for (let x = x0; x <= x1 + 1; x++) { const p = x <= x1 && isPath(x, y); if (p && a < 0) a = x; if (!p && a >= 0) { g.fillRect(a * CS, y * CS, (x - a) * CS, CS); a = -1; } } }
@@ -5746,21 +5894,42 @@ function drawDarkness(x0, y0, x1, y1, vis) {
   for (const e of G.effects) { if (e.x == null) continue; const big = { breath: 110, shock: e.big ? 120 : 50, hellfire: 90, darkboom: 110, bigmeteor: 160, vortex: 100, magic: 60, flare: 80, hit: 40 }[e.kind]; if (big) hole(e.x * CS + 16, e.y * CS + 16, big, 0.85); }
   for (const p of PFX.list) if (p.k === 'spark' && p.life > 0.15) hole(p.x, p.y, 16, 0.5);
   if (typeof hover !== 'undefined' && hover && (G.phase === 'play' || G.phase === 'prep')) hole(hover.x * CS + 16, hover.y * CS + 16, 60, 0.55);   // カーソルの周りは少し見える（掘る場所が分かるように）
+  if (holes.length) { g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; for (let i = 0; i < holes.length; i += 4) { const im = holes[i], hx = holes[i + 1], hy = holes[i + 2]; if (hx > w || hy > h || hx + im.width < 0 || hy + im.height < 0) continue; g.globalAlpha = holes[i + 3]; g.drawImage(im, hx, hy); } g.imageSmoothingEnabled = true; }
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   }
   // 画面へ（ぼかして広げる＝柔らかい影）
-  const iw = cv.width / T.a, ih = cv.height / T.d, ix = -T.e / T.a, iy = -T.f / T.d;
-  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(dkCv, 0, 0, w, h, ix, iy, w * S / T.a, h * S / T.d); ctx.restore();
+  const ix = (-DARK.te - pad * S) / T.a, iy = (-DARK.tf - pad * S) / T.d;   // 作った時のカメラ位置に貼る
+  if (own && BK.on) {                                   // なめらかな引き伸ばしは1コマで一番重い処理だった → 作り直した時だけ伸ばして取っておき、普段は等倍で貼る
+    if (!dkBig) { dkBig = newCv(w * S, h * S); dkBigG = dkBig.getContext('2d'); DARK.up = true; }
+    if (dkBig.width !== w * S || dkBig.height !== h * S) { dkBig.width = w * S; dkBig.height = h * S; DARK.up = true; }
+    if (DARK.up) { DARK.up = false; dkBigG.globalCompositeOperation = 'copy'; dkBigG.imageSmoothingEnabled = true; dkBigG.drawImage(dkCv, 0, 0, w, h, 0, 0, w * S, h * S); }
+    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(dkBig, 0, 0, w * S, h * S, ix, iy, w * S / T.a, h * S / T.d); ctx.restore();
+  } else { ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(dkCv, 0, 0, w, h, ix, iy, w * S / T.a, h * S / T.d); ctx.restore(); }
+  if (keepK) { [DARK.tk, DARK.te, DARK.tf, DARK.fr] = keepK; const t = [dkCv, dkG]; dkCv = dkPip[0]; dkG = dkPip[1]; dkPip = t; }
   // 松明の暖かい照り返し（加算）
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
   if (!warmStamp) { warmStamp = newCv(64, 64); const wg = warmStamp.getContext('2d'), gg = wg.createRadialGradient(32, 32, 0, 32, 32, 32); gg.addColorStop(0, 'rgba(255,140,50,1)'); gg.addColorStop(1, 'rgba(255,90,20,0)'); wg.fillStyle = gg; wg.fillRect(0, 0, 64, 64); }
-  ctx.imageSmoothingEnabled = true;
-  const warm = (x, y, r, a) => { r *= Math.min(DARK.reach, 2) * 0.8; ctx.globalAlpha = Math.min(1, a); ctx.drawImage(warmStamp, x - r, y - r, r * 2, r * 2); };   // 照り返しは焼き付けた画像を広げて描く（毎回グラデーションを作らない）
+  ctx.imageSmoothingEnabled = true; if (own) trimSizes(warmSizes, 50);
+  const warm = (x, y, r, a) => { r *= Math.min(DARK.reach, 2) * 0.8; ctx.globalAlpha = Math.min(1, a);
+    if (!own || !BK.on || r * T.a > 260) { ctx.drawImage(warmStamp, x - r, y - r, r * 2, r * 2); return; }
+    const R = Math.max(4, Math.round(r * T.a / 3) * 3), im = warmAt(R); ctx.drawImage(im, (Math.round(x * T.a + T.e) - R - T.e) / T.a, (Math.round(y * T.d + T.f) - R - T.f) / T.d, R * 2 / T.a, R * 2 / T.d); };   // 照り返しは焼き付けた画像を広げて描く（毎回グラデーションを作らない）
   TORCHES().forEach((t, i) => warm(t.x + 1, t.y, 70 * torchFlick(i), 0.16 * torchFlick(i)));
   for (const s of wallSconces(x0, y0, x1, y1)) { drawSconce(s); warm(s.x, s.y + 4, 60 * torchFlick(s.i), 0.14 * torchFlick(s.i)); }
   ctx.globalAlpha = 1; ctx.restore();
 }
 let warmStamp = null;
+const holeSizes = new Map();
+// 古い大きさの絵を片付ける。描いている途中で消すと「これから貼る絵」まで消えるので、1コマの始めにだけ呼ぶ
+function trimSizes(m, max) { while (m.size > max) { const k = m.keys().next().value; m.get(k).width = 0; m.delete(k); } }
+function holeAt(r) {                                   // 光の穴：半径（1/4の細かさでのドット）ごとに1回だけ焼く。大きい光ほど刻みを粗く
+  const st = r > 48 ? 4 : r > 20 ? 2 : 1, R = Math.max(2, Math.round(r / st) * st); let c = holeSizes.get(R); if (c) return c;
+  c = newCv(R * 2, R * 2); const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(lightStamp, 0, 0, R * 2, R * 2); holeSizes.set(R, c); return c;
+}
+const warmSizes = new Map();
+function warmAt(R) {                                   // 松明の照り返し：半径（画面のドット）ごとに1回だけ焼く
+  let c = warmSizes.get(R); if (c) return c;
+  c = newCv(R * 2, R * 2); const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(warmStamp, 0, 0, R * 2, R * 2); warmSizes.set(R, c); return c;
+}
 
 // ---------- ④ 粒子 ----------
 const PFX = { list: [], max: 420, motes: [] };
@@ -5807,12 +5976,14 @@ function drawPfxFront(dt, x0, y0, x1, y1) {
   // 舞うホコリ：光源の近くにだけ、ゆっくり漂う粒（光を受けてチラッと光る）
   const src = TORCHES().concat(wallSconces(x0, y0, x1, y1)).concat([{ x: ENTRANCE.x * CS + 16, y: ENTRANCE.y * CS + 30 }]);
   while (PFX.motes.length < Math.min(70, src.length * 9)) { const s = src[(Math.random() * src.length) | 0]; PFX.motes.push({ x: s.x + (Math.random() - 0.5) * 150 * DARK.reach, y: s.y + (Math.random() - 0.3) * 110 * DARK.reach, vx: (Math.random() - 0.5) * 6, vy: -2 - Math.random() * 5, ph: Math.random() * 6, life: 4 + Math.random() * 6, sx: s.x, sy: s.y }); }
+  const mb = [];
   for (const m of PFX.motes) {
     m.life -= dt; m.x += (m.vx + Math.sin(animClock * 0.9 + m.ph) * 4) * dt; m.y += m.vy * dt;
     const d = Math.hypot(m.x - m.sx, m.y - m.sy), near = Math.max(0, 1 - d / (150 * DARK.reach));
     const tw = 0.35 + 0.65 * Math.max(0, Math.sin(animClock * 2.4 + m.ph));
-    ctx.globalAlpha = Math.min(1, m.life) * near * tw * 0.8; ctx.fillStyle = '#ffe2b0'; ctx.fillRect(Math.round(m.x), Math.round(m.y), 1.5, 1.5);
+    const al = Math.round(Math.min(1, m.life) * near * tw * 0.8 * 20); if (al > 0) (mb[al] = mb[al] || []).push(m);
   }
+  ctx.fillStyle = '#ffe2b0'; mb.forEach((L, al) => { ctx.globalAlpha = al / 20; ctx.beginPath(); for (const m of L) ctx.rect(Math.round(m.x), Math.round(m.y), 1.5, 1.5); ctx.fill(); });
   PFX.motes = PFX.motes.filter(m => m.life > 0);
   ctx.restore();
 }
@@ -5864,6 +6035,9 @@ let SH_LIFT = 0;
 shadow = function (px, py, w) {
   const lift = Math.max(0, -SH_LIFT); SH_LIFT = 0;
   const k = Math.max(0.55, 1 - lift / 18), rw = w * 0.62 * k, rh = 3.6 * k;
+  if (BK.on && stamp('sh' + w + '|' + k.toFixed(2), px + CS / 2, py + CS - 2.5, 24, 6, g => {   // 電池対策：同じ形の影は1枚に作り置き
+    g.fillStyle = `rgba(0,0,0,${(0.42 * k).toFixed(3)})`; g.beginPath(); g.ellipse(0, 0, rw, rh, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = `rgba(0,0,0,${(0.22 * k).toFixed(3)})`; g.beginPath(); g.ellipse(0, 0, rw * 0.55, rh * 0.6, 0, 0, Math.PI * 2); g.fill(); })) return;
   ctx.save(); ctx.fillStyle = `rgba(0,0,0,${(0.42 * k).toFixed(3)})`;
   ctx.beginPath(); ctx.ellipse(px + CS / 2, py + CS - 2.5, rw, rh, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = `rgba(0,0,0,${(0.22 * k).toFixed(3)})`;

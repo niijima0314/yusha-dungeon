@@ -10793,6 +10793,7 @@ function fitLayout() {
   // 高解像度：画面の実画素（CSS×devicePixelRatio）まで、画素数の上限（RS.cap）と自動調整の上限（RS.max）の範囲で細かく描く
   const dpr = window.devicePixelRatio || 1;
   RS.s = ECO.on || !RS.hd ? 1 : Math.max(1, Math.min(RS.max, (W0 * dpr) / cw, Math.sqrt(RS.cap / (cw * ch))));
+  if (RS.s > 1 && RS.s < (W0 * dpr) / cw - 0.01) RS.s = Math.max(1, Math.floor(RS.s * 8 + 1e-6) / 8);   // 上限で止まった時は1/8刻みに：1マスが整数ドットになり、地面の作り置きが使える（電池対策）。ドットの太さもそろう
   const bw = Math.round(cw * RS.s), bh = Math.round(ch * RS.s);
   if (cv.width !== bw || cv.height !== bh || cv.lw !== cw || cv.lh !== ch) { cv.width = bw; cv.height = bh; vignette = null; crtLayer = null; }
   cv.lw = cw; cv.lh = ch;
@@ -10946,7 +10947,11 @@ function buildLegend() {
 //  メインループ
 // =====================================================================
 let last = performance.now();
+const MINIV = { t: 0, on: true, n: 0 };
+// 電池・発熱対策：1秒120回の画面（iPad Proなど）では毎秒120回呼ばれて倍の仕事になるので、60回にそろえる（60〜90回の画面はそのまま）
+const FRAME_MIN = 10.5;
 function loop(now) {
+  if (now - last < FRAME_MIN && now >= last) { if (!ECO.hidden) ECO.raf = requestAnimationFrame(loop); return; }
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   // 発熱対策：タイトル画面の表示中は、裏のゲームの計算・表示更新を休む（タイトルは ttLoop が描く）
@@ -11004,7 +11009,9 @@ function loop(now) {
   const lowFps = ECO.on || (G && G.phase !== 'play' && G.phase !== 'prep');   // ステージの合間（クリア・カード・強化・結果など）は電池節約で30fps
   const ovCover = document.body.classList.contains('ovOn');                      // 発熱対策：全画面の窓（93%不透明）の後ろはほぼ見えないので、1秒6回だけ描く
   const frameGap = ovCover ? 166 : ECO_FRAME - 2;
-  if (!TT.on && !dexOpen && ((!lowFps && !ovCover) || now - ECO.lastDraw >= frameGap)) { draw(ECO.drawDt); drawMini(); ECO.lastDraw = now; ECO.drawDt = 0; ECO.draws = (ECO.draws || 0) + 1; }   // タイトル画面の表示中は裏のダンジョンを描かない（軽量化）
+  if (!TT.on && !dexOpen && ((!lowFps && !ovCover) || now - ECO.lastDraw >= frameGap)) { draw(ECO.drawDt);
+    if (now - MINIV.t >= 95 || now < MINIV.t) { MINIV.t = now; if (MINIV.n++ % 5 === 0) MINIV.on = mini.offsetParent !== null || mini.getClientRects().length > 0; if (MINIV.on) drawMini(); }   // ミニマップ：見えている時だけ1秒10回（点は1マス単位で動くので同じ見た目）
+    ECO.lastDraw = now; ECO.drawDt = 0; ECO.draws = (ECO.draws || 0) + 1; }   // タイトル画面の表示中は裏のダンジョンを描かない（軽量化）
   if (!ECO.hidden) ECO.raf = requestAnimationFrame(loop);
 }
 // ----- 🔋 省エネモード（バッテリーセーバー）とバックグラウンド完全スリープ -----
@@ -11120,10 +11127,10 @@ try {
     const nm = typeof NM !== 'undefined' && NM[m.kind], sb = S.sub;
     if (!nm && !sb) return;
     const x = Math.round(m.rx) + CS - 7, y = Math.round(m.ry) + 5;
-    ctx.save(); ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(0,0,0,0.8)';
     const ch = nm ? '★' : '◆', col = nm ? (nm.col || '#ffe060') : '#7fe0ff';
-    ctx.strokeText(ch, x, y); ctx.fillStyle = col; ctx.fillText(ch, x, y); ctx.restore();
+    const mk = g => { g.font = 'bold 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 2.5; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.strokeText(ch, 0, 0); g.fillStyle = col; g.fillText(ch, 0, 0); };
+    if (BK.on && stamp(ch + col, x, y, 8, 8, mk, true)) return;   // 電池対策：文字は毎コマ描かず、作り置きを貼る
+    ctx.save(); ctx.translate(x, y); mk(ctx); ctx.restore();
   }; }
 
 // 図鑑：未発見の亜種は影絵＋「体型と生まれ方」だけを表示（名前・能力・説明は発見するまで秘密）
@@ -12198,6 +12205,7 @@ function ttDm(text, color, big) {
 function ttLoop(now) {
   if (!TT.on) { TT.raf = 0; return; }
   if ((ECO.on || TT.modal) && now - (TT.lastDraw || 0) < ECO_FRAME - 2) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 省エネ・窓を開いている間（後ろの群衆はほぼ隠れる）は30fps   // 省エネ：タイトルも30fps
+  if (now - TT.last < FRAME_MIN && now >= TT.last) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 120Hzの画面でも60fpsまで（電池対策）
   TT.lastDraw = now;
   const dt = Math.min(0.05, (now - TT.last) / 1000 || 0.016); TT.last = now;
   ttUpdate(dt); ttfxUpdate(dt); ttDraw();

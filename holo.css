@@ -179,12 +179,13 @@ html body #overlay .pw-wrap h2 { color: #f0fffb !important; text-shadow: 0 0 8px
 body.hgWide:not(.hgPeek) #topbar { transform: translateY(-100%); opacity: 0; pointer-events: none; }
 body.hgWide:not(.hgPeek) #controls { transform: translateY(100%); opacity: 0; pointer-events: none; }
 body.hgWide.hgPeek #topbar, body.hgWide.hgPeek #controls { opacity: .96; }
+body.hgWide:not(.hgPeek):not(.ura) #controls *, body.hgWide:not(.hgPeek):not(.ura) #controls *::before, body.hgWide:not(.hgPeek):not(.ura) #controls *::after, body.hgWide:not(.hgPeek) #topbar *, body.hgWide:not(.hgPeek) #topbar *::before, body.hgWide:not(.hgPeek) #topbar *::after { animation-play-state: paused !important; }   /* 電池対策：画面の外に隠れているバーの中のアニメは止める */
 #hgDock { position: fixed; z-index: 75; right: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; pointer-events: none; }   /* 右端の真ん中に「つまみ」 */
 #hgDock button { pointer-events: auto; font: 700 13px/1 system-ui, sans-serif; padding: 9px 12px; border-radius: 10px; cursor: pointer;
   background: linear-gradient(180deg, rgba(77,255,210,.22), rgba(58,176,255,.10)); border: 1px solid rgba(77,255,210,.75); color: #e8fffa;
   text-shadow: 0 0 5px rgba(77,255,210,.8); box-shadow: 0 0 14px rgba(77,255,210,.4), inset 0 0 10px rgba(77,255,210,.15);
   -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); white-space: nowrap; }
-#hgDock #hgTab { padding: 22px 7px; border-radius: 10px 0 0 10px; border-right: 0; font-size: 12px; animation: hgBlink 2.6s ease-in-out infinite; }
+#hgDock #hgTab { padding: 22px 7px; border-radius: 10px 0 0 10px; border-right: 0; font-size: 12px; opacity: .9; }   /* 明滅は holo.js（毎秒8回だけ変える。常に動くCSSアニメは画面を休ませないため） */
 #hgDock #hgMenu { display: flex; flex-direction: column; gap: 8px; max-width: 0; overflow: hidden; opacity: 0; transition: max-width .25s, opacity .2s, padding .25s; padding: 4px 0; }
 #hgDock.open #hgMenu { max-width: 220px; opacity: 1; padding: 4px 8px 4px 6px; }
 #hgDock button.go { background: linear-gradient(180deg, rgba(90,230,120,.55), rgba(40,150,80,.45)); border-color: #b8ffcc; }
@@ -563,3 +564,7 @@ html body #feverHud em small { color: #cfeee8 !important; }
   body.ura.hgWide #ecoCombo { top: calc(var(--telop-top, 64px) + 52px); }
 }
 html body.hgTlR.ura.hgWide #heroTelop { left: 76px !important; right: 30px !important; }
+/* 横向きスマホ：コンボの札が左の道具ボタンの下にもぐらないよう、ボタンの右から出す */
+@media (max-height: 500px) { html body.hgWide #ecoCombo { left: 90px; } }
+/* 横向きスマホの裏世界：お知らせは新しい2件まで（フィーバーの札に重ならない） */
+@media (max-height: 420px) { html body.ura.hgWide #logPanel .lg:nth-last-child(n+3) { display: none; } }

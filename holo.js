@@ -39,6 +39,7 @@
     refit(); setTimeout(refit, 320);
   };
   $('hgTab').addEventListener('click', () => openDock(!dock.classList.contains('open')));
+  setInterval(() => { if (document.hidden || dock.style.display === 'none') return; $('hgTab').style.opacity = (0.675 + 0.225 * Math.cos(performance.now() / 2600 * Math.PI * 2)).toFixed(2); }, 125);   // つまみの明滅
   $('hgWideBtn').addEventListener('click', () => { setWide(!document.body.classList.contains('hgWide')); openDock(false); });
   // 「☰ 操作」：隠したバーを一時的に重ねて出す（画面の大きさはそのまま）。もう一度押すか、ボタンを1つ押すと隠れる
   $('hgPeek').addEventListener('click', () => { document.body.classList.toggle('hgPeek'); $('hgPeek').textContent = document.body.classList.contains('hgPeek') ? '▼ 閉じる' : '☰ 操作'; openT = 4; });
