@@ -1490,7 +1490,7 @@ body.ultInvert #cv { filter: invert(1) hue-rotate(180deg); }
 #title .tt-trophies .tr.off { opacity: .6; }
 @keyframes trShine { 50% { box-shadow: 0 0 12px rgba(255,216,74,.7); } }
 #title .tt-trophies .tr em { display: none; font-style: normal; }
-@media (max-width: 560px), (max-height: 460px) { #title .tt-trophies { flex-direction: row; flex-wrap: nowrap; gap: 4px; max-width: calc(100vw - 16px); top: calc(max(6px, env(safe-area-inset-top)) + 38px); }
+@media (max-width: 560px), (max-height: 460px), (max-width: 900px) and (orientation: portrait) { #title .tt-trophies { flex-direction: row; flex-wrap: nowrap; gap: 4px; max-width: calc(100vw - 16px); top: calc(max(6px, env(safe-area-inset-top)) + 38px); }
   #title .tt-trophies .tr { font-size: 10px; padding: 1px 6px 1px 2px; border-width: 1.5px; }
   #title .tt-trophies .tr b, #title .tt-trophies .tr small { display: none; } #title .tt-trophies .tr em { display: inline; color: #fff; font-weight: 700; white-space: nowrap; }
   #title .tt-trophies .tr.on em { color: #ffe680; } #title .tt-trophies .tr i { font-size: 12px; width: 16px; } }
@@ -2306,3 +2306,12 @@ body #feverHud em small { color: #5a4326 !important; }
 @keyframes glowLayer { to { opacity: 1; } }
 /* 発熱対策：裏世界の出撃ボタン・大砲の光は、毎コマではなく1秒に5コマで変える */
 .ura-slot.ready, .ura-can.full { animation-timing-function: steps(6, end) !important; }
+
+/* モードをえらぶ：見出しが下のタブ（👑🔥の印）に重ならない大きさにする */
+@media (min-width: 521px) and (min-height: 461px) { #title .tt-mhead { font-size: 26px; top: max(8px, env(safe-area-inset-top)); } }
+
+/* 電池対策：見えない所・休んでいる時の動きを止める（タイトルの裏のバー、窓の後ろの光、1分さわっていないタイトル） */
+body:has(#title.show) #controls *, body:has(#title.show) #controls *::before, body:has(#title.show) #controls *::after,
+#title:has(.tt-modal.show) .tt-rays, #title:has(.tt-modal.show) .tt-logo, #title:has(.tt-modal.show) .tt-head *, #title:has(.tt-modal.show) .tt-head *::before, #title:has(.tt-modal.show) .tt-head *::after, #title:has(.tt-modal.show) .tt-hint,
+#title.ttIdle .tt-rays, #title.ttIdle .tt-logo, #title.ttIdle .tt-head *, #title.ttIdle .tt-head *::before, #title.ttIdle .tt-head *::after, #title.ttIdle .tt-hint, #title.ttIdle .tt-modal, #title.ttIdle .tt-modal *, #title.ttIdle .tt-modal::before, #title.ttIdle .tt-modal::after, #title.ttIdle .tt-modal *::before, #title.ttIdle .tt-modal *::after { animation-play-state: paused !important; }
+body.ovOn #feverHud span::after, body.ovOn #heroTelop *, body:has(#overlay.show .dexbook) #feverHud span::after, body:has(#overlay.show .dexbook) #pip::after, body:has(#overlay.show .dexbook) #pip * { animation-play-state: paused !important; }

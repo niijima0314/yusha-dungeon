@@ -1992,15 +1992,28 @@ function jumpCamera(target) {
 }
 function updateCamera(dt) {
   const k = 1 - Math.exp(-dt * 12);                 // 線形補間（Lerp）で目標へ近づく
+  const z0 = cam.zoom; let kp = k;
   cam.zoom += (cam.tz - cam.zoom) * k;
-  if (Math.abs(cam.tz - cam.zoom) < 0.002) cam.zoom = cam.tz;
-  cam.x += (cam.tx - cam.x) * k; cam.y += (cam.ty - cam.y) * k;
+  if (Math.abs(cam.tz - cam.zoom) < 0.0008) cam.zoom = cam.tz;
+  if (cam.zoom !== z0) kp = 1 - (1 / cam.zoom - 1 / cam.tz) / (1 / z0 - 1 / cam.tz);   // 拡大・縮小の途中で、押さえた場所が横へ泳がないように位置も倍率に合わせて動かす
+  cam.x += (cam.tx - cam.x) * kp; cam.y += (cam.ty - cam.y) * kp;
   const p = clampPos(cam.x, cam.y, cam.zoom); cam.x = p.x; cam.y = p.y;
+}
+// 1マスが画面の整数ドットになる、いちばん近い倍率（2本指ズームのあと半端な倍率で止まると、ドットの太さがばらつき、動かすとちらつく）
+function neatZoom(z) {
+  const s = RS.s || 1, q = Math.round(z * 4) / 4, u = CS * s, n = clamp(Math.round(z * u), Math.ceil(ZOOM_MIN * u - 1e-6), Math.floor(ZOOM_MAX * u + 1e-6)) / u;
+  const ok = Math.abs(q * CS * s - Math.round(q * CS * s)) < 1e-6;
+  return clamp(ok && Math.abs(q - z) < 0.035 * z ? q : n, ZOOM_MIN, ZOOM_MAX);
+}
+function settleZoom(px = RV.w / 2, py = RV.h / 2) {      // 指を離した時・画面の細かさが変わった時：きりの良い倍率へなめらかに寄せる
+  const nz = neatZoom(cam.tz); if (Math.abs(nz - cam.tz) < 1e-9) return;
+  const wx = cam.tx + px / cam.tz, wy = cam.ty + py / cam.tz;
+  cam.tz = nz; cam.tx = wx - px / nz; cam.ty = wy - py / nz; clampCam();
 }
 function zoomAt(px, py, factor) {
   // マウス位置の下にある地点が動かないように拡大・縮小
-  const nz = clamp(Math.round(cam.tz * factor * 4) / 4, ZOOM_MIN, ZOOM_MAX);
-  if (nz === cam.tz) return;
+  const nz = neatZoom(clamp(Math.round(cam.tz * factor * 4) / 4, ZOOM_MIN, ZOOM_MAX));
+  if (Math.abs(nz - cam.tz) < 0.004) return;
   const wx = cam.tx + px / cam.tz, wy = cam.ty + py / cam.tz;
   cam.tz = nz; cam.tx = wx - px / nz; cam.ty = wy - py / nz; clampCam();
 }
@@ -3293,8 +3306,8 @@ const snapPx = v => Math.round(v * SNZ) / SNZ;
 // =====================================================================
 let mainCtx = ctx;                                     // 本画面の描き先（明るさ補正がある時は裏の板）
 const screenCtx = ctx;
-const BK = { on: true, fr: 0, key: '', valid: false, cv: null, g: null, main: null, pip: null, inS2: false, budget: 170, ANIM: 0.06,
-  pick() { return !BK.on ? null : ctx === mainCtx || ctx === BK.g ? (BK.main = BK.main || groundNew()) : pip.ctx && ctx === pip.ctx ? (BK.pip = BK.pip || groundNew()) : null; } };
+const BK = { on: true, fr: 0, key: '', valid: false, cv: null, g: null, main: null, pip: null, inS2: false, budget: 120, soft: 60, ANIM: 0.06,
+  pick() { return !BK.on ? null : ctx === mainCtx || ctx === BK.g || ctx === BK.zg ? (BK.main = BK.main || groundNew()) : pip.ctx && ctx === pip.ctx ? (BK.pip = BK.pip || groundNew()) : null; } };
 function jaCtx(g) { try { g.canvas.lang = 'ja'; if ('lang' in g) g.lang = 'ja'; } catch (e) {} return g; }   // 画面に付けていない板にも日本語の書体を使わせる
 function scaledCtx(g) {                                 // 本画面と同じ座標（RS.s倍）で描ける裏の板
   jaCtx(g);
@@ -3319,8 +3332,15 @@ function groundSig(x, y) {
   const c = tcSig(t); if (!c) gkAnim = true;
   return (2 + wet * 4 + gkOpen(x, y - 1) * 8 + gkOpen(x, y + 1) * 16 + gkOpen(x - 1, y) * 32 + gkOpen(x + 1, y) * 64 + (y + 1 < H && G.map[y + 1][x].src ? 128 : 0)) + c * 256 + (c ? 0 : (t.t.charCodeAt(0) & 15) * 65536 * 16);
 }
+// 縮小表示（100%未満）のマスは、2〜4倍の大きさで描いてからきれいに縮める。そのまま小さく描くと、細い線や点が抜けてザラザラし、動かすとちらつく
+let gBig = null;
+function groundBig(cs) {
+  const k = cs >= CS * 0.5 ? 2 : 4; if (!gBig) { gBig = { cv: document.createElement('canvas') }; gBig.cv.width = gBig.cv.height = 128; gBig.g = jaCtx(gBig.cv.getContext('2d')); }
+  gBig.k = k; return cs * k <= 128 ? gBig : null;
+}
 function groundCell(C, x, y, k, cs, a) {               // 1マスを作り直す（土・床 → 縁 → 汚れ の順。隣からはみ出す水脈の結晶も重ねる）
-  const g = C.g, sx = (x % C.nx) * cs, sy = (y % C.ny) * cs, t = G.map[y][x], up = y + 1 < H && G.map[y + 1][x].src, clip = up || t.src || t.bury === 'sealed';
+  const big = a < 0.999 ? groundBig(cs) : null, g = big ? big.g : C.g, t = G.map[y][x], up = y + 1 < H && G.map[y + 1][x].src, clip = !big && (up || t.src || t.bury === 'sealed');
+  let sx = (x % C.nx) * cs, sy = (y % C.ny) * cs; const dx = sx, dy = sy, cs0 = cs; if (big) { sx = sy = 0; cs *= big.k; a *= big.k; ctx = g; }
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   if (clip) { g.save(); g.beginPath(); g.rect(sx, sy, cs, cs); g.clip(); }
   g.fillStyle = '#000'; g.fillRect(sx, sy, cs, cs);
@@ -3329,43 +3349,86 @@ function groundCell(C, x, y, k, cs, a) {               // 1マスを作り直す
   if (t.t !== 'path') drawEdges(x, y, t.t === 'soil' ? 'soil' : 'rock');
   if (y >= 1 && C.dark) grimeCell(x, y);
   if (clip) g.restore();
+  if (big) { ctx = C.g; C.g.setTransform(1, 0, 0, 1, 0, 0); C.g.globalAlpha = 1; C.g.globalCompositeOperation = 'source-over'; C.g.imageSmoothingEnabled = true; C.g.imageSmoothingQuality = 'high'; C.g.drawImage(big.cv, 0, 0, cs, cs, dx, dy, cs0, cs0); }
+}
+function groundDirect(x, y, dark) {                     // 作り置きを通さずに1マスを画面へ直接描く
+  const t = G.map[y][x], up = y + 1 < H && G.map[y + 1][x].src, clip = up || t.src || t.bury === 'sealed';
+  if (clip) { ctx.save(); ctx.beginPath(); ctx.rect(x * CS, y * CS, CS, CS); ctx.clip(); }
+  ctx.fillStyle = '#000'; ctx.fillRect(x * CS, y * CS, CS, CS);
+  drawTile(x, y); if (up) drawTile(x, y + 1);
+  if (t.t !== 'path') drawEdges(x, y, t.t === 'soil' ? 'soil' : 'rock');
+  if (y >= 1 && dark) grimeCell(x, y);
+  if (clip) ctx.restore();
 }
 function groundDraw(C) {
   if (!C || !DIO.on || !ctx.getTransform) return false;
   const T = ctx.getTransform(), cs = CS * T.a, tx = T.e, ty = T.f;
   if (Math.abs(cs - Math.round(cs)) > 1e-6 || Math.abs(tx - Math.round(tx)) > 1e-3 || Math.abs(ty - Math.round(ty)) > 1e-3) return false;   // 1マスが画面の整数ドットでない時（拡大の途中）は使わない
-  const vw = ctx.canvas.width, vh = ctx.canvas.height, c = Math.round(cs), ox = -Math.round(tx), oy = -Math.round(ty);
+  const vw = ctx === BK.zg ? BK.zw : ctx.canvas.width, vh = ctx === BK.zg ? BK.zh : ctx.canvas.height, c = Math.round(cs), ox = -Math.round(tx), oy = -Math.round(ty);
   const ax = Math.max(0, Math.floor(ox / c)), ay = Math.max(0, Math.floor(oy / c)), bx = Math.min(W - 1, Math.floor((ox + vw - 1) / c)), by = Math.min(H - 1, Math.floor((oy + vh - 1) / c));
   if (bx < ax || by < ay) return true;
-  const dark = darkActive(), nx = Math.ceil(vw / c) + 1, ny = Math.ceil(vh / c) + 1, key = c + ',' + nx + ',' + ny + ',' + dark;
-  if (C.key !== key) {
+  const dark = darkActive(), zk = ctx === pip.ctx ? 1 : 1.47, need = [Math.min(W, Math.ceil(vw / c) + 1), Math.min(H, Math.ceil(vh / c) + 1)], key = c + ',' + dark;
+  if (C.key && C.dark === dark && (C.c !== c || C.nx < need[0] || C.ny < need[1])) {           // 1マスの大きさが変わった：前の大きさの板を下敷きに残す（作り直しを数コマに分けられる＝引っかからない）
+    if (C.full || !C.prev) { const P = C.prev || groundNew(); for (const k of ['cv', 'g', 'key', 'nx', 'ny', 'id', 'sig', 'at', 'c', 'dark']) { const t = C[k]; C[k] = P[k]; P[k] = t; } C.prev = P; }   // まだ作りかけの板は下敷きにせず、最後にそろっていた板を使い続ける
+    C.key = ''; C.full = false;
+  } else if (C.key !== key) C.prev = null;
+  if (C.key !== key || C.nx < need[0] || C.ny < need[1]) {   // 1マスの大きさが同じで、板が足りていれば使い回す（拡大の途中と止まった後で作り直さない）
+    const nx = Math.min(W, Math.max(need[0], Math.ceil(cv.width * zk / c) + 1)), ny = Math.min(H, Math.max(need[1], Math.ceil(cv.height * zk / c) + 1));   // 縮小の途中は、見える範囲が広がる分を先に取っておく
     const cw = Math.max(C.cv.width, nx * c), ch = Math.max(C.cv.height, ny * c);
     if (!C.g || C.cv.width !== cw || C.cv.height !== ch) { C.cv.width = cw; C.cv.height = ch; C.g = C.g || C.cv.getContext('2d'); }
-    C.key = key; C.nx = nx; C.ny = ny; C.dark = dark; C.id = new Int32Array(nx * ny).fill(-1); C.sig = new Int32Array(nx * ny); C.at = new Float64Array(nx * ny); if (dark) grimeBuild();
+    C.key = key; C.c = c; C.nx = nx; C.ny = ny; C.dark = dark; C.id = new Int32Array(nx * ny).fill(-1); C.sig = new Int32Array(nx * ny); C.at = new Float64Array(nx * ny); if (dark) grimeBuild();
   }
-  const now = animClock, saved = ctx; let n = 0, left = 0;
+  const nx = C.nx, ny = C.ny, now = animClock, saved = ctx, rest = [], soft = [], P = C.prev, zo = ctx === BK.zg, bud = zo ? 40 : BK.budget, sb = zo ? 30 : BK.soft; let n = 0, ns = 0;
   try {
     ctx = C.g;
     for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) {
       const i = (y % ny) * nx + x % nx, id = y * W + x, sg = groundSig(x, y), an = gkAnim, miss = C.id[i] !== id || C.sig[i] !== sg;
       if (!miss && !(an && (now - C.at[i] >= BK.ANIM || now < C.at[i]))) continue;
-      if (miss && n >= BK.budget) { left++; continue; }
+      if (miss && P) { const j = (y % P.ny) * P.nx + x % P.nx; if (P.id[j] === id && P.sig[j] === sg) { soft.push(x, y, i, sg, an); continue; } }   // 前の板にある分は急がない
+      if (miss && n >= bud) { rest.push(x, y); continue; }
       groundCell(C, x, y, i, c, T.a); n++; C.id[i] = id; C.sig[i] = sg; C.at[i] = miss ? now - ((x * 7 + y * 13) % 5) * 0.012 : now;   // 動くマスの描き直しは、マスごとに時間をずらして1フレームに集めない
     }
+    for (; ns < soft.length && n < sb; ns += 5) { const x = soft[ns], y = soft[ns + 1], i = soft[ns + 2]; groundCell(C, x, y, i, c, T.a); n++; C.id[i] = y * W + x; C.sig[i] = soft[ns + 3]; C.at[i] = now - ((x * 7 + y * 13) % 5) * 0.012; }
   } finally { ctx = saved; }
-  BK.cells = n; if (left) return false;                // 一度に作り直す量が多い時（倍率を変えた直後など）は、作りながら数フレームだけこれまで通りに描く
+  BK.cells = n; C.full = !rest.length && ns >= soft.length;
   for (let y = ay; y <= by;) {                          // 端で折り返して使い回す板なので、最大4つに分けて貼る
     const ye = Math.min(by, y + ny - 1 - y % ny);
     for (let x = ax; x <= bx;) { const xe = Math.min(bx, x + nx - 1 - x % nx), w = xe - x + 1, h = ye - y + 1; ctx.drawImage(C.cv, (x % nx) * c, (y % ny) * c, w * c, h * c, x * CS, y * CS, w * CS, h * CS); x = xe + 1; }
     y = ye + 1;
   }
+  if (ns < soft.length) {                               // まだ差し替えていないマスは、前の大きさの絵を伸び縮みさせて見せる
+    const pc = P.c; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
+    for (let q = ns; q < soft.length; q += 5) { const x = soft[q], y = soft[q + 1]; ctx.drawImage(P.cv, (x % P.nx) * pc, (y % P.ny) * pc, pc, pc, x * CS, y * CS, CS, CS); }
+    ctx.imageSmoothingEnabled = false;
+  }
+  if (rest.length) { ctx.imageSmoothingEnabled = false; for (let i = 0; i < rest.length; i += 2) groundDirect(rest[i], rest[i + 1], dark); }   // 一度に作り切れない分（倍率を変えた直後など）は、今回だけ直接描いて埋める
   return true;
 }
 function backSurfBusy() { return surfaceVisible() && ((G.walkers && G.walkers.length > 0) || G.parties.some(p => p.members.some(h => h.surf && h.surf.ph !== 'gate' && h.surf.ph !== 'gone'))); }   // 地上を勇者が歩いている間は毎フレーム
+const fracCell = z => { const c = CS * z * RS.s; return Math.abs(c - Math.round(c)) > 1e-6; };   // 拡大の途中：1マスが画面の整数ドットにならない
+// 拡大・縮小の途中：背面を「整数ドットの大きさ」で別の板に描いてから、まとめて伸び縮みさせる。1マスずつ半端な位置に貼ると、継ぎ目の線やドットのちらつきが出るため
+function zoomBack(x0, y0, x1, y1, vis, z, ox, oy) {
+  const s = RS.s, cs = CS * z * s; let c = BK.zc || 0;
+  if (!(c / cs >= 0.94 && c / cs <= 1.45)) c = BK.zc = Math.max(8, Math.ceil(cs * 0.98 / 8) * 8);
+  const z0 = c / (CS * s), k = z / z0, wx = Math.floor(ox / k * s), wy = Math.floor(oy / k * s), bw = Math.ceil(RV.w / k * s) + 2, bh = Math.ceil(RV.h / k * s) + 2;
+  if (!BK.zcv) { BK.zcv = document.createElement('canvas'); BK.zcv.width = BK.zcv.height = 8; BK.zg = scaledCtx(BK.zcv.getContext('2d', { alpha: false })); }
+  if (BK.zcv.width < bw || BK.zcv.height < bh) { BK.zcv.width = Math.max(BK.zcv.width, bw + 64); BK.zcv.height = Math.max(BK.zcv.height, bh + 64); }
+  BK.zw = bw; BK.zh = bh;
+  const sv = { ctx, w: RV.w, h: RV.h, x: cam.x, y: cam.y, z: cam.zoom };
+  try {
+    ctx = BK.zg; RV.w = bw / s; RV.h = bh / s; cam.zoom = z0; cam.x = wx / s / z0; cam.y = wy / s / z0;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, RV.w, RV.h); ctx.setTransform(z0, 0, 0, z0, -wx / s, -wy / s); drawBack(x0, y0, x1, y1, vis);
+  } finally { ctx = sv.ctx; RV.w = sv.w; RV.h = sv.h; cam.x = sv.x; cam.y = sv.y; cam.zoom = sv.z; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
+  ctx.drawImage(BK.zcv, 0, 0, bw, bh, wx / s * k - ox, wy / s * k - oy, bw / s * k, bh / s * k);
+  ctx.imageSmoothingEnabled = false; ctx.setTransform(z, 0, 0, z, -ox, -oy);
+}
 function worldBack(x0, y0, x1, y1, vis, z, ox, oy) {
   const black = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, RV.w, RV.h); ctx.setTransform(z, 0, 0, z, -ox, -oy); };
   if (ctx !== mainCtx) { drawBack(x0, y0, x1, y1, vis); return; }
   if (!BK.on) { black(); drawBack(x0, y0, x1, y1, vis); return; }
+  if (DIO.on && fracCell(z)) { BK.valid = false; BK.key = ''; zoomBack(x0, y0, x1, y1, vis, z, ox, oy); return; }
   const key = ox + ',' + oy + ',' + z + ',' + cv.width + ',' + cv.height + ',' + RS.s + ',' + G.phase + ',' + G.stageIdx, still = key === BK.key && !backSurfBusy();
   BK.key = key;
   if (!still) { BK.valid = false; black(); drawBack(x0, y0, x1, y1, vis); return; }
@@ -3481,7 +3544,8 @@ function drawWorld(dt) {
     sx = Math.round((Math.random() * 2 - 1) * G.shake.mag * k); sy = Math.round((Math.random() * 2 - 1) * G.shake.mag * k);
   }
   const dq = ctx === mainCtx && RS.s > 1 ? RS.s : 1;   // 高画質の時は、実際のドットの細かさでカメラを合わせる（ずれるとにじむ・作り置きが使えない）
-  const ox = Math.round(cam.x * z * dq) / dq - sx, oy = Math.round(cam.y * z * dq) / dq - sy;
+  const fz = ctx === mainCtx && BK.on && DIO.on && fracCell(z);   // 拡大の途中は端数のまま（丸めると画面全体が1ドットずつ震える）
+  const ox = (fz ? cam.x * z : Math.round(cam.x * z * dq) / dq) - sx, oy = (fz ? cam.y * z : Math.round(cam.y * z * dq) / dq) - sy;
   ctx.setTransform(z, 0, 0, z, -ox, -oy);
   SNZ = Math.max(1, z * (typeof RS !== 'undefined' && RS.s ? RS.s : 1));   // 1ゲームドットが画面の何ドットか（キャラの位置をこの細かさで置く）
   ctx.imageSmoothingEnabled = false;
@@ -4360,7 +4424,7 @@ function stamp(key, x, y, rx, ry, paint, snap) {   // snap：画面の点にぴ�
   const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = !snap; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(c, x - c.hw, y - c.hh, c.hw * 2, c.hh * 2); ctx.imageSmoothingEnabled = sm; return true;
 }
 function fitImg(name, im, x, y, w, h) {                // 大きな絵を今の倍率に縮めて取っておき、等倍で貼る（なめらかな縮小を毎コマやり直さない）
-  if (!BK.on || (ctx !== mainCtx && ctx !== BK.g) || !ctx.getTransform) return false;
+  if (!BK.on || (ctx !== mainCtx && ctx !== BK.g && ctx !== BK.zg) || !ctx.getTransform) return false;
   const T = ctx.getTransform(), dw = w * T.a, dh = h * T.d, dx = x * T.a + T.e, dy = y * T.d + T.f, it = v => Math.abs(v - Math.round(v)) < 1e-3;
   if (!it(dw) || !it(dh) || !it(dx) || !it(dy) || dw * dh > 3e6) return false;
   let c = fitCache[name]; if (!c) c = fitCache[name] = { cv: newCv(1, 1), k: '' }; const k = Math.round(dw) + 'x' + Math.round(dh);
@@ -4372,6 +4436,7 @@ function drawSurface() {
   if (!skyCache) { skyCache = buildSkyCache(); cloudCache = buildClouds(); }
   const top = skyTop(), WW = W * CS;
   if (!fitImg('sky', skyCache, 0, top, WW, SKY_ROWS * CS)) { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(skyCache, 0, top, WW, SKY_ROWS * CS); ctx.imageSmoothingEnabled = sm; }
+  const edge = cam.x < 0 || cam.x + viewW() > WW; if (edge) { ctx.save(); ctx.beginPath(); ctx.rect(0, top, WW, SKY_ROWS * CS); ctx.clip(); }   // 大きく縮めた時、雲や天気が世界の外（黒い所）へはみ出さないように
   if (!ECO.on) drawWeatherSky(top);                     // 天候（雨・日照り・赤い月）／省エネ時は省略
   // 流れる雲（省エネ時は止める）
   const clouds = [[0, 6, 7], [1, 1, 11], [2, 14, 5], [0, 20, 9], [1, 9, 6], [2, 3, 13]];
@@ -4380,6 +4445,7 @@ function drawSurface() {
     const x = ((i * 397 + (ECO.on ? 0 : animClock) * v * 3) % span) - w - 100;
     { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.drawImage(im, x, top + dy * SKY_DOT, w, (im.dh || im.height) * SKY_DOT); ctx.imageSmoothingEnabled = sm; }
   });
+  if (edge) ctx.restore();
   if (!castleCache) castleCache = buildCastleHD();
   if (!fitImg('castle', castleCache, (CASTLE_GATE_X * 16 - 64) * SKY_DOT, top, 128 * SKY_DOT, 64 * SKY_DOT)) { const sm = ctx.imageSmoothingEnabled, q = ctx.imageSmoothingQuality; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(castleCache, (CASTLE_GATE_X * 16 - 64) * SKY_DOT, top, 128 * SKY_DOT, 64 * SKY_DOT); ctx.imageSmoothingEnabled = sm; ctx.imageSmoothingQuality = q; }   // 写実的なお城
@@ -4473,6 +4539,8 @@ function quickRect() {
   const now = performance.now(); if (now - QKR.t < 1000) return QKR.r;
   QKR.t = now; QKR.r = null; const u = $('hgUra'), e = u && u.classList.contains('show') && u.offsetHeight > u.offsetWidth ? u : $('hgQuick');   // 裏世界では特技のボタン（縦並びの時）
   if (e && e.classList.contains('show')) { const q = e.getBoundingClientRect(); if (q.width > 0) QKR.r = { r: q.right * HUD.q, t: q.top * HUD.q, b: q.bottom * HUD.q }; }
+  QKR.low = [];   // 下のパネル（魔物総合力・生態系モニター・お知らせ）。ホロの「画面を広く」の時だけ画面に重なっている
+  if (document.body.classList.contains('hgWide')) for (const id of ['hud2', 'logPanel']) { const p = $(id); if (!p || !p.offsetHeight) continue; const q = p.getBoundingClientRect(); if (q.width > 0 && q.top > innerHeight * 0.5) QKR.low.push([q.left * HUD.q, q.top * HUD.q, q.right * HUD.q]); }
   return QKR.r;
 }
 function drawSayBox(say, cx, headY) {
@@ -4484,7 +4552,9 @@ function drawSayBox(say, cx, headY) {
   // 画面の左の道具ボタン（ホロの #hgQuick）と高さが重なる時は、ボタンの右へずらす（セリフが隠れない）
   const qk = quickRect(), vz = viewW() / cv.lw; let lx = cam.x + 4;
   if (qk && (by + H2 + 7 * k - cam.y) / vz > qk.t && (by - cam.y) / vz < qk.b) lx = cam.x + (qk.r + 6) * vz;
-  bx = Math.max(lx, Math.min(cam.x + viewW() - W2 - 4, bx)); say.box = [bx, by, W2, H2];
+  bx = Math.max(lx, Math.min(cam.x + viewW() - W2 - 4, bx));
+  if (QKR.low && ctx !== pip.ctx) for (const q of QKR.low) { const l = (bx - cam.x) / vz, rr = (bx + W2 - cam.x) / vz; if (rr > q[0] && l < q[2]) { const lim = cam.y + (q[1] - 4) * vz - H2 - 7 * k, feet = headY + 40; if (by > lim && feet < cam.y + viewH()) by = Math.round(lim); } }   // 下のパネルに隠れるセリフは、パネルのすぐ上に出す
+  say.box = [bx, by, W2, H2];
   const tx = Math.max(12, Math.min(w - 12, (cx - bx) / k));          // しっぽは箱の中に収める
   ctx.save();
   ctx.globalAlpha = Math.min(1, say.t / 0.3); ctx.translate(bx, by); ctx.scale(k, k);
@@ -5858,10 +5928,16 @@ function drawDarkness(x0, y0, x1, y1, vis) {
   if (dkCv.width !== w || dkCv.height !== h) { dkCv.width = w; dkCv.height = h; }
   const g = dkG;
   const tk = T.a + ',' + T.d + ',' + w + ',' + h + ',' + pad, lim = (pad - 2) * S, near = pad ? Math.abs(T.e - DARK.te) < lim && Math.abs(T.f - DARK.tf) < lim : Math.round(T.e) === Math.round(DARK.te) && Math.round(T.f) === Math.round(DARK.tf);
+  const zm = own && BK.on && Math.abs(CS * T.a - Math.round(CS * T.a)) > 1e-6, bx = -T.e / T.a, by = -T.f / T.d;   // zm：拡大・縮小の途中
+  let keep = DARK.tk === tk && near;
+  if (!keep && own && BK.on && DARK.ta && DARK.tw === w + ',' + h && (zm || DARK.zm) && Math.abs(T.a / DARK.ta - 1) < 0.16) {   // 倍率が少し変わっただけなら、前の暗闇を伸び縮みさせて使う（画面をおおえている間だけ）
+    const u = S / DARK.ta, lx = (-DARK.te - pad * S) / DARK.ta + u, ly = (-DARK.tf - pad * S) / DARK.ta + u;
+    keep = bx >= lx && by >= ly && bx + cv.width / T.a <= lx + (w - 2) * u && by + cv.height / T.d <= ly + (h - 2) * u;
+  }
   DARK.fr = (DARK.fr || 0) + 1;
-  if (ctx !== mainCtx || !(DARK.fr < ((G.projectiles || []).length ? 2 : 4) && DARK.tk === tk && near)) {   // 光はもともとぼやけているので1秒15回で十分なめらか（飛び道具が光る間は30回。カメラが動いた分はずらして貼る）
+  if (ctx !== mainCtx || !(DARK.fr < ((G.projectiles || []).length ? 2 : 4) && keep)) {   // 光はもともとぼやけているので1秒15回で十分なめらか（飛び道具が光る間は30回。カメラが動いた分はずらして貼る）
   DARK.fr = 0;
-  DARK.tk = tk; DARK.te = T.e; DARK.tf = T.f; if (own) DARK.up = true;
+  DARK.tk = tk; DARK.te = T.e; DARK.tf = T.f; if (own) { DARK.up = true; DARK.ta = T.a; DARK.tw = w + ',' + h; DARK.zm = zm; }
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, h);
   g.fillStyle = `rgba(3,2,8,${DARK.base})`; g.fillRect(0, 0, w, h);
   g.setTransform(T.a / S, T.b / S, T.c / S, T.d / S, T.e / S + pad, T.f / S + pad);
@@ -5873,7 +5949,7 @@ function drawDarkness(x0, y0, x1, y1, vis) {
   g.fillStyle = gr; g.fillRect(wx0, CS, ww, CS * 2.5);
   const ga = T.a / S, ge = T.e / S + pad, gf = T.f / S + pad;
   const hole = (x, y, r, a) => { r *= DARK.reach; g.globalAlpha = Math.max(0, Math.min(1, a)); if (!own || !BK.on) { g.drawImage(lightStamp, x - r, y - r, r * 2, r * 2); return; }
-    const im = holeAt(r * ga), R = im.width / 2; holes.push(im, Math.round(x * ga + ge) - R, Math.round(y * ga + gf) - R, g.globalAlpha); };   // 大きさごとに焼いた光を等倍で重ねる（引き伸ばしながら重ねるより10倍以上軽い）
+    const im = holeAt(r * ga, zm), R = im.width / 2; holes.push(im, Math.round(x * ga + ge) - R, Math.round(y * ga + gf) - R, g.globalAlpha); };   // 大きさごとに焼いた光を等倍で重ねる（引き伸ばしながら重ねるより10倍以上軽い）
   const holes = []; if (own) trimSizes(holeSizes, 60);
   // 通路はうっすら見える（自分の掘った道筋は分かるように）
   g.globalAlpha = DARK.pathAmb; g.fillStyle = '#000';
@@ -5898,8 +5974,9 @@ function drawDarkness(x0, y0, x1, y1, vis) {
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   }
   // 画面へ（ぼかして広げる＝柔らかい影）
-  const ix = (-DARK.te - pad * S) / T.a, iy = (-DARK.tf - pad * S) / T.d;   // 作った時のカメラ位置に貼る
-  if (own && BK.on) {                                   // なめらかな引き伸ばしは1コマで一番重い処理だった → 作り直した時だけ伸ばして取っておき、普段は等倍で貼る
+  const ta = own && DARK.ta ? DARK.ta : T.a, ix = (-DARK.te - pad * S) / ta, iy = (-DARK.tf - pad * S) / ta;   // 作った時のカメラ位置に貼る
+  if (own && BK.on && (zm || ta !== T.a)) { ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(dkCv, 0, 0, w, h, ix, iy, w * S / ta, h * S / ta); ctx.restore(); DARK.up = true; }
+  else if (own && BK.on) {                              // なめらかな引き伸ばしは1コマで一番重い処理だった → 作り直した時だけ伸ばして取っておき、普段は等倍で貼る
     if (!dkBig) { dkBig = newCv(w * S, h * S); dkBigG = dkBig.getContext('2d'); DARK.up = true; }
     if (dkBig.width !== w * S || dkBig.height !== h * S) { dkBig.width = w * S; dkBig.height = h * S; DARK.up = true; }
     if (DARK.up) { DARK.up = false; dkBigG.globalCompositeOperation = 'copy'; dkBigG.imageSmoothingEnabled = true; dkBigG.drawImage(dkCv, 0, 0, w, h, 0, 0, w * S, h * S); }
@@ -5921,8 +5998,8 @@ let warmStamp = null;
 const holeSizes = new Map();
 // 古い大きさの絵を片付ける。描いている途中で消すと「これから貼る絵」まで消えるので、1コマの始めにだけ呼ぶ
 function trimSizes(m, max) { while (m.size > max) { const k = m.keys().next().value; m.get(k).width = 0; m.delete(k); } }
-function holeAt(r) {                                   // 光の穴：半径（1/4の細かさでのドット）ごとに1回だけ焼く。大きい光ほど刻みを粗く
-  const st = r > 48 ? 4 : r > 20 ? 2 : 1, R = Math.max(2, Math.round(r / st) * st); let c = holeSizes.get(R); if (c) return c;
+function holeAt(r, zm) {                                   // 光の穴：半径（1/4の細かさでのドット）ごとに1回だけ焼く。大きい光ほど刻みを粗く
+  const st = zm && r > 20 ? 8 : r > 48 ? 4 : r > 20 ? 2 : 1, R = Math.max(2, Math.round(r / st) * st); let c = holeSizes.get(R); if (c) return c;
   c = newCv(R * 2, R * 2); const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(lightStamp, 0, 0, R * 2, R * 2); holeSizes.set(R, c); return c;
 }
 const warmSizes = new Map();

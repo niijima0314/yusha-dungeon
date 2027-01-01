@@ -10537,29 +10537,44 @@ function zoomSmooth(px, py, factor) {
   cam.tz = nz; cam.tx = wx - px / nz; cam.ty = wy - py / nz; clampCam();
   cam.zoom = nz; cam.x = cam.tx; cam.y = cam.ty;
 }
+function pinchStart(e) {
+  drag = { mode: 'pinch' };                         // 2本指になったら掘削・長押しは取り消し
+  const [a, b] = e.touches, mid = canvasPx({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+  pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: mid.x, y: mid.y };
+}
+function pinchMove(e) {
+  const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  const mid = canvasPx({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+  if (!FOLLOW.h && (mid.x !== pinch.x || mid.y !== pinch.y)) { cam.tx += (pinch.x - mid.x) / cam.tz; cam.ty += (pinch.y - mid.y) / cam.tz; clampCam(); cam.x = cam.tx; cam.y = cam.ty; }   // 2本指のまま動かした分は画面も一緒に動く
+  if (pinch.d > 0) zoomSmooth(mid.x, mid.y, d / pinch.d);
+  pinch.d = d; pinch.x = mid.x; pinch.y = mid.y;
+}
+function pinchEnd(e) {                              // 指を離したら、ドットがそろう倍率へなめらかに寄せる
+  if (pinch && !pinch.done && e.touches.length < 2) { pinch.done = true; settleZoom(pinch.x, pinch.y); }
+  if (e.touches.length === 0) { drag = null; pinch = null; }
+}
 cv.addEventListener('touchstart', e => {
   e.preventDefault();
   if (e.touches.length === 1) { pinch = null; pointerDown(touchPt(e.touches[0])); }
-  else if (e.touches.length === 2) {
-    drag = { mode: 'pinch' };                       // 2本指になったら掘削・長押しは取り消し
-    const [a, b] = e.touches;
-    pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) };
-  }
+  else if (e.touches.length === 2) pinchStart(e);
 }, { passive: false });
 cv.addEventListener('touchmove', e => {
   e.preventDefault();
-  if (e.touches.length === 2 && pinch) {
-    const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    const mid = canvasPx({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
-    if (pinch.d > 0) zoomSmooth(mid.x, mid.y, d / pinch.d);
-    pinch.d = d;
-  } else if (e.touches.length === 1 && !pinch) pointerMove(touchPt(e.touches[0]));
+  if (e.touches.length === 2 && pinch) pinchMove(e);
+  else if (e.touches.length === 1 && !pinch) pointerMove(touchPt(e.touches[0]));
 }, { passive: false });
 cv.addEventListener('touchend', e => {
   e.preventDefault();
-  if (e.touches.length === 0) { if (!pinch) pointerUp(); drag = null; pinch = null; }
+  if (e.touches.length === 0 && !pinch) pointerUp();
+  pinchEnd(e);
 }, { passive: false });
-cv.addEventListener('touchcancel', () => { drag = null; pinch = null; });
+cv.addEventListener('touchcancel', e => { if (pinch) pinchEnd(e); else drag = null; });
+// 2本指の片方が上のバーやパネルに触れていても、ゲームの拡大・縮小として扱う。ブラウザの「ページごとの拡大」は表示が崩れるので止める
+for (const k of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(k, e => e.preventDefault(), { passive: false });
+const onCv = e => e.target === cv, cvTouch = e => [...e.touches].some(t => t.target === cv);
+document.addEventListener('touchstart', e => { if (!onCv(e) && e.touches.length === 2 && !pinch && cvTouch(e)) pinchStart(e); }, { passive: true });
+document.addEventListener('touchmove', e => { if (e.touches.length < 2) return; if (e.cancelable) e.preventDefault(); if (!onCv(e) && e.touches.length === 2 && pinch) pinchMove(e); }, { passive: false });
+for (const k of ['touchend', 'touchcancel']) document.addEventListener(k, e => { if (!onCv(e) && pinch) pinchEnd(e); });
 function digLine(a, b) {
   // マウスが速く動いても、通過したマスを順番に掘る
   let x = a.x, y = a.y;
@@ -10797,7 +10812,7 @@ function fitLayout() {
   const bw = Math.round(cw * RS.s), bh = Math.round(ch * RS.s);
   if (cv.width !== bw || cv.height !== bh || cv.lw !== cw || cv.lh !== ch) { cv.width = bw; cv.height = bh; vignette = null; crtLayer = null; }
   cv.lw = cw; cv.lh = ch;
-  RV.w = cw; RV.h = ch; HUD.q = cw / W0;
+  RV.w = cw; RV.h = ch; HUD.q = cw / W0; if (!pinch) settleZoom();
   const tb = $('topbar').getBoundingClientRect(), dk = $('controls').getBoundingClientRect(), sd = $('side').getBoundingClientRect();
   const ut = $('uraTop'), utB = ut && document.body.classList.contains('ura') && ut.getBoundingClientRect ? ut.getBoundingClientRect().bottom : 0;
   document.documentElement.style.setProperty('--tb-h', Math.round(tb.bottom) + 'px');
@@ -11006,7 +11021,8 @@ function loop(now) {
   pipUpdate(dt);
   // 省エネモード：ゲームの計算は毎フレーム正確に進め、画面の描画だけ30fps（約33ms間隔）に間引く
   ECO.drawDt += dt;
-  const lowFps = ECO.on || (G && G.phase !== 'play' && G.phase !== 'prep');   // ステージの合間（クリア・カード・強化・結果など）は電池節約で30fps
+  const rest = G && G.paused && !drag && !pinch && cam.zoom === cam.tz && Math.abs(cam.tx - cam.x) + Math.abs(cam.ty - cam.y) < 0.5;   // 一時停止中（画面も動かしていない）
+  const lowFps = ECO.on || rest || (G && G.phase !== 'play' && G.phase !== 'prep');   // ステージの合間（クリア・カード・強化・結果など）は電池節約で30fps
   const ovCover = document.body.classList.contains('ovOn');                      // 発熱対策：全画面の窓（93%不透明）の後ろはほぼ見えないので、1秒6回だけ描く
   const frameGap = ovCover ? 166 : ECO_FRAME - 2;
   if (!TT.on && !dexOpen && ((!lowFps && !ovCover) || now - ECO.lastDraw >= frameGap)) { draw(ECO.drawDt);
@@ -12202,9 +12218,13 @@ function ttDm(text, color, big) {
   const lane = rnd(Math.max(3, Math.floor(TT.h * 0.42 / (fs * 1.4))));
   TT.dms.push({ text, color, fs, x: TT.w + 10, y: TT.h * 0.1 + lane * fs * 1.4 + fs, v: (TT.w + 300) / (12 / DM.speed) * (0.85 + Math.random() * 0.3), wd: 0 });
 }
+// タイトルを1分さわらずに置いている間は、絵を1秒30回にして飾りの動きを止める（さわるとすぐ戻る）
+const TTI = { t: performance.now(), on: false };
+for (const k of ['pointerdown', 'pointermove', 'touchstart', 'keydown', 'wheel']) window.addEventListener(k, () => { TTI.t = performance.now(); }, { passive: true, capture: true });
 function ttLoop(now) {
   if (!TT.on) { TT.raf = 0; return; }
-  if ((ECO.on || TT.modal) && now - (TT.lastDraw || 0) < ECO_FRAME - 2) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 省エネ・窓を開いている間（後ろの群衆はほぼ隠れる）は30fps   // 省エネ：タイトルも30fps
+  const idle = now - TTI.t > (TT.modal ? 15000 : 60000); if (idle !== TTI.on) { TTI.on = idle; $('title').classList.toggle('ttIdle', idle); }
+  if ((ECO.on || TT.modal || idle) && now - (TT.lastDraw || 0) < ECO_FRAME - 2) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 省エネ・窓を開いている間（後ろの群衆はほぼ隠れる）は30fps   // 省エネ：タイトルも30fps
   if (now - TT.last < FRAME_MIN && now >= TT.last) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 120Hzの画面でも60fpsまで（電池対策）
   TT.lastDraw = now;
   const dt = Math.min(0.05, (now - TT.last) / 1000 || 0.016); TT.last = now;
@@ -12280,6 +12300,10 @@ function ttDraw() {
     g.lineWidth = 4; g.strokeStyle = '#000'; g.strokeText(d.text, d.x, d.y);
     g.fillStyle = d.color; g.fillText(d.text, d.x, d.y);
   }
+  // 明るさ補正：CSSのfilterは画面に出すたびに全面の計算が要る → 絵を描いた時に1回だけ自分を薄く足して同じ明るさにする（電池対策）
+  const up = typeof BRIGHT_V === 'number' ? BRIGHT_V - 1 : 0, own = BK.on && up >= 0;
+  if (TT.fltOwn !== own) { TT.fltOwn = own; g.canvas.style.filter = own ? 'none' : ''; }
+  if (own && up > 0.005) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = Math.min(1, up); g.globalCompositeOperation = 'lighter'; g.drawImage(g.canvas, 0, 0); g.restore(); }
 }
 
 // ----- タイトルの演出強化：ライブ・ジオラマ（動くダンジョン）・火の粉・祝賀弾幕・トロフィー -----

@@ -568,3 +568,5 @@ html body.hgTlR.ura.hgWide #heroTelop { left: 76px !important; right: 30px !impo
 @media (max-height: 500px) { html body.hgWide #ecoCombo { left: 90px; } }
 /* 横向きスマホの裏世界：お知らせは新しい2件まで（フィーバーの札に重ならない） */
 @media (max-height: 420px) { html body.ura.hgWide #logPanel .lg:nth-last-child(n+3) { display: none; } }
+/* iPad縦など：LIVE窓が出ている間、フィーバーの札は縦に積んで窓の下に隠れないようにする */
+@media (min-width: 521px) and (max-width: 1000px) { html body:has(#pip.show) #feverHud { flex-direction: column; align-items: flex-start; left: 24%; transform: none; } }
