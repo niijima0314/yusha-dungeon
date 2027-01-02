@@ -11731,7 +11731,7 @@ function ttBuild() {
         <h1 class="tt-logo"><span class="l1" data-t="勇者のくせに…">勇者のくせに…</span><span class="l2" data-t="ダンジョン生態系シミュレーション">ダンジョン生態系シミュレーション</span></h1>
         <div class="tt-btns">
           <button class="nbtn big" data-tt="start">ゲームスタート</button>
-          <button class="nbtn blue" data-tt="option">オプション</button>
+          <div class="tt-sub"><button class="nbtn blue" data-tt="option">オプション</button><button class="nbtn movie" data-tt="movie">▶ 紹介動画</button></div>
         </div>
       </div>
       <div class="tt-icons">
@@ -11957,7 +11957,7 @@ function ttToast(t) {
 // ----- モーダル（オプション・実績・受信BOX） -----
 function ttMarkOff(root) { if (!root || !root.querySelectorAll) return; root.querySelectorAll('.opt-grid .obtn, .obtn[data-proxy], .opt-row .obtn').forEach(b => b.classList.toggle('isoff', /OFF/.test(b.textContent))); }
 function ttModal(kind) {
-  TT.modal = kind;
+  ttMovieEnd(); TT.modal = kind;
   const el = ttq('.tt-modal'); if (!el) return;
   if (!kind) { el.classList.remove('show'); el.innerHTML = ''; return; }
   let body = '';
@@ -12013,17 +12013,72 @@ function ttModal(kind) {
     const read = inboxRead();
     body = `<h3 data-t="受信BOX">受信BOX</h3><div class="inbox">${TT_INBOX.map(m => `<div class="mrow ${read.includes(m.id) ? '' : 'new'}"><b>${read.includes(m.id) ? '' : '<em>NEW</em>'}${m.title}</b><p>${m.body}</p></div>`).join('')}</div>`;
     saveJSON(STORE_INBOX, TT_INBOX.map(m => m.id));
-  }
-  el.innerHTML = `<div class="tm-box ${kind === 'story' ? 'story' : kind === 'uradeck' ? 'uradeck' : kind === 'glory' ? 'glory' : kind === 'combos' || kind === 'kcards' ? 'lists' : ''}">${body}<button class="tt-close in" data-tt="mclose" title="閉じる">×</button></div>`;
+  } else if (kind === 'movie') body = ttMovieHTML();
+  el.innerHTML = `<div class="tm-box ${kind === 'movie' ? 'movie' : kind === 'story' ? 'story' : kind === 'uradeck' ? 'uradeck' : kind === 'glory' ? 'glory' : kind === 'combos' || kind === 'kcards' ? 'lists' : ''}">${body}<button class="tt-close in" data-tt="mclose" title="閉じる">×</button></div>`;
   el.classList.add('show');
+  if (kind === 'movie') ttMovieReady();
   if (kind === 'option') ttMarkOff(el);
   if (kind === 'uradeck' || kind === 'story') paintIcons(el);
   if (kind === 'glory') gloryPaintThumbs(el);
 }
 
+// ----- 紹介動画（タイトルの「▶ 紹介動画」）：押すまで動画は読みこまない。再生中はBGMと後ろの群衆を休ませる -----
+const TT_MOVIES = [
+  { src: 'promo1.mp4', img: 'promo1.jpg', name: 'どんなゲーム？', sec: 15, mb: 10 },
+  { src: 'promo2.mp4', img: 'promo2.jpg', name: '遊び方・魔物・実戦', sec: 30, mb: 19 },
+];
+const TTM = { on: false, i: 0, ac: null, url: '' };
+const ttMovieHTML = () => `<h3 data-t="紹介動画">紹介動画</h3><div class="mv-wrap"><div class="mv-stage"><video playsinline webkit-playsinline preload="none" controlslist="nodownload"></video><button class="mv-big" data-tt="mv:${TTM.i}" aria-label="再生">▶</button><div class="mv-msg"></div></div>
+  <div class="mv-list">${TT_MOVIES.map((m, i) => `<button class="mv-it" data-tt="mv:${i}"><img src="${m.img}" alt=""><span><b>${m.name}</b><small>${m.sec}秒・音あり・約${m.mb}MB</small></span></button>`).join('')}</div></div>`;
+const ttMovieMsg = t => { const e = ttq('.mv-msg'); if (e) e.textContent = t || ''; };
+function ttMovieState(on) {
+  if (TTM.on === on) return; TTM.on = on;
+  const s = ttq('.mv-stage'); if (s) s.classList.toggle('playing', on);
+  if (on) { Sound.sleep(); return; }
+  if (!document.hidden) { Sound.wake(); if (TT.on && !TT.raf) { TT.last = performance.now(); TT.raf = requestAnimationFrame(ttLoop); } }   // 画面を離れている間は、戻った時にまとめて動き出す
+}
+function ttMovieEnd() {   // 窓を閉じる・選び直す時の後始末
+  const v = ttq('.mv-stage video'); if (TTM.ac) { TTM.ac.abort(); TTM.ac = null; }
+  if (v) { v.onerror = null; try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+  if (TTM.url) { URL.revokeObjectURL(TTM.url); TTM.url = ''; }
+  ttMovieState(false);
+}
+function ttMovieReady() {
+  const v = ttq('.mv-stage video'); if (!v) return;
+  const m = TT_MOVIES[TTM.i]; v.poster = m.img;
+  v.addEventListener('playing', () => { ttMovieMsg(''); ttMovieState(true); });
+  v.addEventListener('waiting', () => { if (!v.paused) ttMovieMsg('読みこみ中…'); });
+  v.addEventListener('pause', () => { if (!v.seeking) ttMovieState(false); });
+  v.addEventListener('ended', () => ttMovieState(false));
+  ttqa('.mv-it').forEach((b, i) => b.classList.toggle('on', i === TTM.i));
+}
+function ttMoviePlay(i) {
+  const m = TT_MOVIES[i]; let v = ttq('.mv-stage video'); if (!m || !v) return;
+  if (TTM.i === i && v.getAttribute('src') && !v.error) { if (v.paused) v.play().catch(() => {}); return; }
+  ttMovieEnd(); TTM.i = i; ttqa('.mv-it').forEach((b, k) => b.classList.toggle('on', k === i));
+  const big = ttq('.mv-big'); if (big) big.dataset.tt = 'mv:' + i;
+  v.poster = m.img; v.controls = true; v.volume = 1; ttMovieMsg('読みこみ中…');
+  ttq('.mv-stage').classList.add('used'); ttq('.mv-stage').classList.remove('ask');
+  v.onerror = () => { if (v.getAttribute('src') === m.src) ttMovieWhole(v, m); else ttMovieMsg('動画を読みこめませんでした。通信を確かめて、もう一度押してください'); };
+  v.src = m.src; v.play().catch(() => {});
+}
+// 少しずつ読む再生ができない所（一部のiPad・iPhone）では、全部読みこんでから再生する
+async function ttMovieWhole(v, m) {
+  const ac = TTM.ac = new AbortController();
+  try {
+    const r = await fetch(m.src, { signal: ac.signal }); if (!r.ok || !r.body) throw new Error('load');
+    const rd = r.body.getReader(), parts = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; ttMovieMsg(`読みこみ中… ${(n / 1048576).toFixed(0)} / 約${m.mb}MB`); }
+    if (ac.signal.aborted) return;
+    TTM.ac = null; TTM.url = URL.createObjectURL(new Blob(parts, { type: 'video/mp4' })); v.src = TTM.url; ttMovieMsg('');
+    await v.play().catch(() => { const s = ttq('.mv-stage'); if (s) s.classList.add('ask'); });   // 押してから時間がたつと自動で始められない端末がある → もう一度▶を出す
+  } catch (e) { if (!ac.signal.aborted) { TTM.ac = null; v.removeAttribute('src'); ttMovieMsg('動画を読みこめませんでした。通信を確かめて、もう一度押してください'); } }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && TTM.on) { const v = ttq('.mv-stage video'); if (v) v.pause(); } });
+
 // ----- クリック（ボタン類） -----
 if (titleEl && titleEl.addEventListener) titleEl.addEventListener('click', e => {
-  Sound.ensure();
+  if (!TTM.on) Sound.ensure();
   const t = e.target.closest ? e.target.closest('[data-tt],[data-diff],[data-proxy],[data-dot],[data-skin],[data-ui],[data-stage],[data-edtab],[data-ttcat],[data-udadd],[data-udrm],[data-udform],[data-udsort],[data-udauto],[data-udhint],[data-udgo],[data-udtarget],[data-udlv]') : null;
   if (!t) return;
   if (t.dataset.udadd || t.dataset.udrm !== undefined || t.dataset.udform !== undefined || t.dataset.udsort || t.dataset.udauto || t.dataset.udhint || t.dataset.udgo || t.dataset.udtarget || t.dataset.udlv) { uraDeckClick(t); return; }
@@ -12043,6 +12098,8 @@ if (titleEl && titleEl.addEventListener) titleEl.addEventListener('click', e => 
   if (a === 'shopop') { return; setShopOp(!shopOp()); Sound.play('card'); ttToast(shopOp() ? '運営者モードON：ショップの品をすべて使えます' : '運営者モードOFF'); ttModal('option'); ttBuildKeepView(); return; }   // ショップで購入
   if (a === 'start') { Sound.play('pikon'); ttSetView('modes'); }
   else if (a === 'option') { Sound.play('pikon'); ttModal('option'); }
+  else if (a === 'movie') { Sound.play('pikon'); ttModal('movie'); }
+  else if (a && a.startsWith('mv:')) ttMoviePlay(+a.slice(3));
   else if (a === 'dioOn' || a === 'dioOff') { setDiorama(a === 'dioOn'); Sound.play('card'); ttToast(DIO.on ? 'ダンジョンの質感：ジオラマ' : 'ダンジョンの質感：クラシック'); ttModal('option'); }
   else if (typeof heroLvOptClick === 'function' && heroLvOptClick(a)) { /* キャラLv調整 */ }
   else if (a === 'dbgall' && !ydIsAdmin()) { /* 公開版：管理者だけ */ }
@@ -12223,6 +12280,7 @@ const TTI = { t: performance.now(), on: false };
 for (const k of ['pointerdown', 'pointermove', 'touchstart', 'keydown', 'wheel']) window.addEventListener(k, () => { TTI.t = performance.now(); }, { passive: true, capture: true });
 function ttLoop(now) {
   if (!TT.on) { TT.raf = 0; return; }
+  if (TTM.on) { TT.last = now; TT.raf = 0; return; }   // 紹介動画の再生中は後ろの群衆を止める（電池対策。止まると ttMovieState が動かし直す）
   const idle = now - TTI.t > (TT.modal ? 15000 : 60000); if (idle !== TTI.on) { TTI.on = idle; $('title').classList.toggle('ttIdle', idle); }
   if ((ECO.on || TT.modal || idle) && now - (TT.lastDraw || 0) < ECO_FRAME - 2) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 省エネ・窓を開いている間（後ろの群衆はほぼ隠れる）は30fps   // 省エネ：タイトルも30fps
   if (now - TT.last < FRAME_MIN && now >= TT.last) { TT.raf = requestAnimationFrame(ttLoop); return; }   // 120Hzの画面でも60fpsまで（電池対策）

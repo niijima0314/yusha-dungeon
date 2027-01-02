@@ -2315,3 +2315,29 @@ body:has(#title.show) #controls *, body:has(#title.show) #controls *::before, bo
 #title:has(.tt-modal.show) .tt-rays, #title:has(.tt-modal.show) .tt-logo, #title:has(.tt-modal.show) .tt-head *, #title:has(.tt-modal.show) .tt-head *::before, #title:has(.tt-modal.show) .tt-head *::after, #title:has(.tt-modal.show) .tt-hint,
 #title.ttIdle .tt-rays, #title.ttIdle .tt-logo, #title.ttIdle .tt-head *, #title.ttIdle .tt-head *::before, #title.ttIdle .tt-head *::after, #title.ttIdle .tt-hint, #title.ttIdle .tt-modal, #title.ttIdle .tt-modal *, #title.ttIdle .tt-modal::before, #title.ttIdle .tt-modal::after, #title.ttIdle .tt-modal *::before, #title.ttIdle .tt-modal *::after { animation-play-state: paused !important; }
 body.ovOn #feverHud span::after, body.ovOn #heroTelop *, body:has(#overlay.show .dexbook) #feverHud span::after, body:has(#overlay.show .dexbook) #pip::after, body:has(#overlay.show .dexbook) #pip * { animation-play-state: paused !important; }
+/* ===== タイトルの「▶ 紹介動画」と、動画の窓 ===== */
+#title .tt-sub { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 2vw, 16px); }
+#title .nbtn.movie { background: linear-gradient(180deg, #ffe3f4 0%, #ff9bd6 25%, #ff4fae 50%, #e62a8c 51%, #a8125f 100%); box-shadow: 0 7px 0 #000, inset 0 3px 0 rgba(255,255,255,.75), inset 0 -5px 0 rgba(110,0,60,.5); }
+#title .nbtn.movie:active { box-shadow: 0 1px 0 #000, inset 0 3px 0 rgba(255,255,255,.6); }
+#title .tt-sub .nbtn { white-space: nowrap; }
+#title .tm-box.movie { --mvw: min(880px, 100%, calc((94dvh - 190px) * 16 / 9)); width: min(940px, 96vw); max-height: 94dvh; }
+#title .mv-stage { position: relative; width: var(--mvw); margin: 0 auto; aspect-ratio: 16 / 9; background: #000; border: 3px solid #000; border-radius: 12px; overflow: hidden; }
+#title .mv-stage video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+html body #title .mv-stage .mv-big { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) !important; width: 84px; height: 84px; padding: 0 0 0 8px; border: 4px solid #fff !important; border-radius: 50% !important; background: rgba(230,42,140,.92) !important; color: #fff !important; font-size: 36px; line-height: 1; cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.6) !important; }
+#title .mv-stage.used:not(.ask) .mv-big, #title .mv-stage.playing .mv-big { display: none; }
+#title .mv-msg { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); max-width: 92%; padding: 4px 12px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; font-size: 13px; font-weight: 700; text-align: center; pointer-events: none; }
+#title .mv-msg:empty { display: none; }
+#title .mv-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: var(--mvw); margin: 10px auto 0; }
+#title .mv-it { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 56px; padding: 5px 8px 5px 5px; text-align: left; cursor: pointer; font-family: inherit; border: 2px solid #1a8f7c; border-radius: 10px; }
+#title .mv-it img { width: 84px; aspect-ratio: 16 / 9; border-radius: 6px; flex: none; object-fit: cover; }
+#title .mv-it span { min-width: 0; } #title .mv-it b { display: block; font-size: 14px; line-height: 1.25; } #title .mv-it small { display: block; font-size: 11px; line-height: 1.3; }
+@media (max-width: 560px) { #title .mv-list { grid-template-columns: 1fr; } }
+@media (max-height: 480px) and (orientation: landscape) {
+  #title .tm-box.movie { --mvw: 100%; padding-top: 8px; padding-bottom: 8px; } #title .tm-box.movie h3 { font-size: 17px; margin: 0 0 5px; }
+  #title .mv-wrap { display: grid; grid-template-columns: min(62%, calc((94dvh - 70px) * 16 / 9)) 1fr; gap: 10px; align-items: start; }
+  #title .mv-stage { width: 100%; } #title .mv-list { grid-template-columns: 1fr; margin: 0; width: 100%; padding-top: 14px; } #title .mv-it img { width: 62px; } #title .mv-it b { font-size: 12.5px; }
+}
+/* 小さいスマホの横向き：ボタンが3つになっても題名と並んで画面に収まる大きさに */
+@media (max-height: 480px) and (max-width: 780px) and (orientation: landscape) {
+  #title .tt-sub { gap: 6px; } #title .tt-sub .nbtn { font-size: clamp(11px, 2.15vw, 16px); padding: .5em .8em .6em; letter-spacing: 0; }
+}

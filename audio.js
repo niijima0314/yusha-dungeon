@@ -263,7 +263,7 @@ const Sound = (() => {
   function setTense(v) { tense = !!v; }
   function stopBgm() { if (timer) { clearInterval(timer); timer = null; } }
   function setEco(v) { eco = !!v; }
-  function sleep() { sleeping = true; if (timer) { clearInterval(timer); timer = null; sleeping = 'bgm'; } try { if (ac && ac.state === 'running') ac.suspend(); } catch (e) {} }
+  function sleep() { sleeping = sleeping === 'bgm' ? 'bgm' : true; if (timer) { clearInterval(timer); timer = null; sleeping = 'bgm'; } try { if (ac && ac.state === 'running') ac.suspend(); } catch (e) {} }
   function wake() { const bgm = sleeping === 'bgm'; sleeping = false; try { if (ac && ac.state === 'suspended' && !muted) ac.resume(); } catch (e) {} if (bgm && ac) { nextTime = ac.currentTime + 0.1; timer = setInterval(schedule, 25); } }
   function setMuted(m) { muted = m; if (master) master.gain.setValueAtTime(m ? 0 : 0.6, ac.currentTime);
     try { if (ac && !sleeping) { if (m) setTimeout(() => { if (muted && ac.state === 'running') ac.suspend(); }, 80); else if (ac.state === 'suspended') ac.resume(); } } catch (e) {} }   // 電池対策：消音中は音の装置ごと休ませる
